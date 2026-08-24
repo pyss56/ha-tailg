@@ -33,7 +33,9 @@
       "latest_trip_mileage": {"name": "Latest trip mileage"},
       "latest_trip_duration": {"name": "Latest trip duration"},
       "monthly_trip_mileage": {"name": "This month's riding distance"},
-      "gps_report_time": {"name": "GPS report time"}
+      "gps_report_time": {"name": "GPS report time"},
+      "latitude": {"name": "Latitude"},
+      "longitude": {"name": "Longitude"}
     },
     "device_tracker": {
       "location": {"name": "Location"}

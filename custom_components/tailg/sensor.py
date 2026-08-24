@@ -39,6 +39,8 @@ async def async_setup_entry(
             TailgLatestTripDurationSensor(coordinator, entry),
             TailgMonthlyTripMileageSensor(coordinator, entry),
             TailgGpsReportTimeSensor(coordinator, entry),
+            TailgLatitudeSensor(coordinator, entry),
+            TailgLongitudeSensor(coordinator, entry),
         ]
     )
 
@@ -258,11 +260,61 @@ class TailgGpsReportTimeSensor(TailgEntity, SensorEntity):
         return str(value) if value is not None else None
 
 
+class TailgLatitudeSensor(TailgEntity, SensorEntity):
+    """Vehicle latitude as returned by the TAILG cloud."""
+
+    _attr_translation_key = "latitude"
+    _attr_icon = "mdi:latitude"
+    _attr_native_unit_of_measurement = "°"
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_latitude"
+
+    @property
+    def native_value(self) -> float | int | None:
+        return _latitude(self.coordinator.data)
+
+
+class TailgLongitudeSensor(TailgEntity, SensorEntity):
+    """Vehicle longitude as returned by the TAILG cloud."""
+
+    _attr_translation_key = "longitude"
+    _attr_icon = "mdi:longitude"
+    _attr_native_unit_of_measurement = "°"
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_longitude"
+
+    @property
+    def native_value(self) -> float | int | None:
+        return _longitude(self.coordinator.data)
+
+
 def _meters_to_kilometers(value: float | int | None) -> float | None:
     """Convert the App travel API's meter fields to HA distance units."""
     if value is None:
         return None
     return round(float(value) / 1000, 3)
+
+
+def _status(data: dict[str, Any]) -> dict[str, Any]:
+    """Return the active vehicle object from coordinator data."""
+    status = data.get("status", {})
+    return status if isinstance(status, dict) else data
+
+
+def _latitude(data: dict[str, Any]) -> float | int | None:
+    """Read only valid geographic latitude values."""
+    value = first_number(_status(data), ("latitude", "lat"))
+    return value if value is not None and -90 <= value <= 90 else None
+
+
+def _longitude(data: dict[str, Any]) -> float | int | None:
+    """Read only valid geographic longitude values."""
+    value = first_number(_status(data), ("longitude", "lng", "lon"))
+    return value if value is not None and -180 <= value <= 180 else None
 
 
 def _format_duration(

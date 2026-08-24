@@ -9,7 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import TailgDataUpdateCoordinator
 from .helpers import first_number, first_value
-from .sensor import TailgEntity
+from .sensor import TailgEntity, _latitude, _longitude
 
 
 async def async_setup_entry(
@@ -33,11 +33,11 @@ class TailgVehicleTracker(TailgEntity, TrackerEntity):
 
     @property
     def latitude(self) -> float | int | None:
-        return first_number(self._status, ("latitude", "lat"))
+        return _latitude(self.coordinator.data)
 
     @property
     def longitude(self) -> float | int | None:
-        return first_number(self._status, ("longitude", "lng", "lon"))
+        return _longitude(self.coordinator.data)
 
     @property
     def battery_level(self) -> int | None:
