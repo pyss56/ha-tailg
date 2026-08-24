@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import TailgDataUpdateCoordinator
-from .helpers import first_number
+from .helpers import first_number, first_value
 from .sensor import TailgEntity
 
 
@@ -33,21 +33,39 @@ class TailgVehicleTracker(TailgEntity, TrackerEntity):
 
     @property
     def latitude(self) -> float | int | None:
-        return first_number(self.coordinator.data, ("latitude", "lat"))
+        return first_number(self._status, ("latitude", "lat"))
 
     @property
     def longitude(self) -> float | int | None:
-        return first_number(self.coordinator.data, ("longitude", "lng", "lon"))
+        return first_number(self._status, ("longitude", "lng", "lon"))
 
     @property
     def battery_level(self) -> int | None:
         value = first_number(
-            self.coordinator.data,
+            self._status,
             ("batteryPercent", "batteryPower", "electricity", "soc"),
         )
         return int(value) if value is not None else None
 
     @property
     def location_accuracy(self) -> int | None:
-        value = first_number(self.coordinator.data, ("accuracy", "gpsAccuracy"))
+        value = first_number(self._status, ("accuracy", "gpsAccuracy"))
         return int(value) if value is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Expose only the cloud's location label and its report time."""
+        attributes: dict[str, str] = {}
+        for attribute, fields in (
+            ("address", ("carLocationAddress", "location")),
+            ("gps_report_time", ("gpsReportTime",)),
+        ):
+            value = first_value(self._status, fields)
+            if value is not None:
+                attributes[attribute] = str(value)
+        return attributes
+
+    @property
+    def _status(self) -> dict[str, object]:
+        status = self.coordinator.data.get("status", {})
+        return status if isinstance(status, dict) else self.coordinator.data

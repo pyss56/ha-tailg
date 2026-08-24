@@ -2,16 +2,44 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 
 from .api import TailgApiError
 from .const import PLATFORMS
 from .coordinator import TailgDataUpdateCoordinator
 
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Serve the optional Lovelace history chart resource."""
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                "/api/tailg/static",
+                str(Path(__file__).parent / "frontend"),
+                cache_headers=False,
+            )
+        ]
+    )
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up TAILG Smart from a config entry."""
+    # ``maxMileage`` is estimated range on this vehicle, not an odometer.
+    # Remove the erroneous entity created by versions 0.2.0–0.2.2.
+    entity_registry = er.async_get(hass)
+    legacy_entity_id = entity_registry.async_get_entity_id(
+        "sensor", "tailg", f"{entry.entry_id}_total_mileage"
+    )
+    if legacy_entity_id:
+        entity_registry.async_remove(legacy_entity_id)
+
     coordinator = TailgDataUpdateCoordinator(hass, entry)
     try:
         await coordinator.async_config_entry_first_refresh()

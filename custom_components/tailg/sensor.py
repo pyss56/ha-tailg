@@ -158,8 +158,7 @@ class TailgLatestTripMileageSensor(TailgEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | int | None:
-        latest = self.coordinator.data.get("latest_record", {})
-        value = first_number(latest, ("mileage",)) if isinstance(latest, dict) else None
+        value = first_number(_latest_trip(self.coordinator.data), ("mileage",))
         return _meters_to_kilometers(value)
 
 
@@ -175,9 +174,7 @@ class TailgLatestTripDurationSensor(TailgEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        latest = self.coordinator.data.get("latest_record", {})
-        if not isinstance(latest, dict):
-            return None
+        latest = _latest_trip(self.coordinator.data)
         total_seconds = first_number(latest, ("totalTime",))
         hours = first_number(latest, ("hours",)) or 0
         minutes = first_number(latest, ("min", "minutes")) or 0
@@ -213,10 +210,12 @@ class TailgMonthlyTripMileageSensor(TailgEntity, SensorEntity):
         total_seconds = 0
         for record in self._records:
             seconds = first_number(record, ("totalTime",)) or 0
+            trips = _day_trips(record)
             total_seconds += int(seconds)
             history.append(
                 {
                     "date": first_value(record, ("travelDate",)),
+                    "trip_count": len(trips),
                     "distance_km": _meters_to_kilometers(
                         first_number(record, ("totalMileage",))
                     ),
@@ -226,6 +225,7 @@ class TailgMonthlyTripMileageSensor(TailgEntity, SensorEntity):
                         first_number(record, ("min", "minutes")) or 0,
                         first_number(record, ("sec", "seconds")) or 0,
                     ),
+                    "trips": trips,
                 }
             )
         return {
@@ -285,3 +285,60 @@ def _format_duration(
         parts.append(f"{int(minutes)}分")
     parts.append(f"{int(seconds)}秒")
     return "".join(parts)
+
+
+def _latest_trip(data: dict[str, Any]) -> dict[str, Any]:
+    """Use the dedicated summary, or recover it from the monthly history."""
+    summary = data.get("latest_record", {})
+    if isinstance(summary, dict) and first_number(summary, ("mileage",)) is not None:
+        return summary
+
+    candidates: list[tuple[str, dict[str, Any]]] = []
+    monthly = data.get("monthly_travel", [])
+    if not isinstance(monthly, list):
+        return {}
+    for day in monthly:
+        if not isinstance(day, dict):
+            continue
+        day_key = str(first_value(day, ("travelDate",)) or "")
+        trip_records = day.get("deviceTravelDtoList", [])
+        if isinstance(trip_records, list):
+            for trip in trip_records:
+                if isinstance(trip, dict):
+                    timestamp = str(first_value(trip, ("endTime", "startTime")) or "")
+                    candidates.append((f"{day_key}{timestamp}", trip))
+        elif first_number(day, ("totalMileage",)) is not None:
+            candidates.append((day_key, day))
+    return max(candidates, default=("", {}), key=lambda item: item[0])[1]
+
+
+def _day_trips(day: dict[str, Any]) -> list[dict[str, Any]]:
+    """Make the App's per-trip rows safe and convenient for the chart card."""
+    raw_trips = day.get("deviceTravelDtoList", [])
+    if not isinstance(raw_trips, list):
+        return []
+    trips: list[dict[str, Any]] = []
+    for trip in raw_trips:
+        if not isinstance(trip, dict):
+            continue
+        meters = first_number(trip, ("mileage",))
+        duration_seconds = first_number(trip, ("totalTime",))
+        hours = first_number(trip, ("hours",)) or 0
+        minutes = first_number(trip, ("min", "minutes")) or 0
+        seconds = first_number(trip, ("sec", "seconds")) or 0
+        if duration_seconds is None:
+            duration_seconds = int(hours * 3600 + minutes * 60 + seconds)
+        distance_km = _meters_to_kilometers(meters)
+        average_speed = None
+        if distance_km is not None and duration_seconds:
+            average_speed = round(distance_km / (float(duration_seconds) / 3600), 1)
+        trips.append(
+            {
+                "start_time": first_value(trip, ("startTime",)),
+                "end_time": first_value(trip, ("endTime",)),
+                "distance_km": distance_km,
+                "duration": _format_duration(duration_seconds, hours, minutes, seconds),
+                "average_speed_kmh": average_speed,
+            }
+        )
+    return trips

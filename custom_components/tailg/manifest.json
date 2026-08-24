@@ -7,5 +7,5 @@
   "integration_type": "device",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Smi1e96/tailg-ha/issues",
-  "version": "0.2.2"
+  "version": "0.2.3"
 }
