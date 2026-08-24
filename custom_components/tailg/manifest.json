@@ -1,0 +1,11 @@
+{
+  "domain": "tailg",
+  "name": "TAILG Smart",
+  "codeowners": ["@smile"],
+  "config_flow": true,
+  "documentation": "https://github.com/smile/tailg-ha",
+  "integration_type": "device",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/smile/tailg-ha/issues",
+  "version": "0.1.0"
+}

@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "phone": "台铃智能 App 注册手机号",
+          "captcha_pass_token": "人机验证通行凭证（可选）",
+          "phone_model": "Phone model sent to the cloud"
+        },
+        "description": "填写手机号后将向台铃云端请求短信验证码。一般可将人机验证通行凭证留空；若云端提示需要验证，请先在官方 App 完成人机验证后再尝试。"
+      },
+      "sms_code": {
+        "data": {
+          "sms_code": "短信验证码"
+        },
+        "description": "请输入刚刚收到的台铃登录验证码。验证码仅用于本次登录，不会被保存。"
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not authenticate or obtain vehicle status.",
+      "invalid_auth": "手机号、短信验证码或登录会话无效。",
+      "invalid_phone": "请输入有效的手机号。",
+      "captcha_required": "台铃云端要求人机验证。请在官方 App 完成验证后重试，或填写它提供的通行凭证。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "vehicle_status": {"name": "Vehicle status"},
+      "battery": {"name": "Battery"},
+      "range": {"name": "Estimated range"},
+      "voltage": {"name": "Battery voltage"}
+    },
+    "device_tracker": {
+      "location": {"name": "Location"}
+    }
+  }
+}

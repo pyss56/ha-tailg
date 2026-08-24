@@ -1,0 +1,35 @@
+# TAILG Smart for Home Assistant
+
+一个面向台铃智能 App 3.5.9 的非官方、只读 Home Assistant 自定义集成。已在优骏 2025 超能 CE 版 KS 上确认云端会返回：在线状态、电量、预计续航、电池电压及位置。它**不提供**启动、解锁、开座桶等控制能力。
+
+> 这是基于 App 公开安装包中发现的未文档化接口构建的诊断预览版。台铃可以随时变更云端接口或令牌机制。
+
+## HACS 安装
+
+1. 将此目录初始化为一个 Git 仓库并推送到你自己的 GitHub 私有或公开仓库。
+2. HACS → 右上角菜单 → **自定义仓库**，填入仓库地址，类别选择 **Integration**。
+3. 安装 `TAILG Smart`，重启 Home Assistant。
+4. 设置 → 设备与服务 → 添加集成 → 搜索 `TAILG Smart`。
+
+HACS 要求仓库根目录包含 `hacs.json`，组件放在 `custom_components/tailg/`；本目录已经符合该结构。[HACS 集成仓库规范](https://hacs.xyz/docs/publish/integration/)
+
+## 配置方式
+
+在 Home Assistant 的集成配置页面填写台铃智能 App 的注册手机号，点击下一步后系统会向台铃云端请求短信验证码；输入短信码后，组件会自动获取并保存 `Authorization`。**不需要也不应手工填写 Authorization。**
+
+短信码只用于当前登录步骤，不会写入 Home Assistant。登录会话会保存在 HA 的配置条目中（与其他云端集成的令牌相同），请勿贴到 GitHub、Issue、截图或聊天中。
+
+官方 App 的短信接口有一个可选的 `captchaPassToken` 参数。常规情况下留空即可；若配置页面提示需要人机验证，请先在官方 App 完成验证后再次尝试。当前版本也提供可选输入框，以便填写官方流程返回的通行凭证。
+
+## 已确认的 App 接口
+
+- 基础地址：`https://www.tailgdd.com/v1/api/`
+- 活跃车辆状态：`POST app/centralControl/carStatus`
+- 请求头：`Authorization`、`Forward-Service-Ip: localhost`、`language: zh_CN`
+- 请求体：`{"phoneMode": "..."}`
+
+以上内容来自你手机上已安装的台铃智能 3.5.9（build 1077）APK；不包含账户或车辆私有数据。
+
+## 开发状态
+
+已验证 CE 版 KS 的字段映射：`online`、`electricQuantity`、`mileage`、`maxMileage`、`voltage`、`latitude` 和 `longitude`。组件绝不会将云端响应中的 MQTT 凭据、IMEI、ICCID 或口令字段暴露为 HA 属性。位置实体仅呈现车辆云端已返回的坐标。
