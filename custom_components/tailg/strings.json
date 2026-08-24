@@ -3,11 +3,12 @@
     "step": {
       "user": {
         "data": {
+          "token": "台铃智能 App Authorization（可选）",
           "phone": "台铃智能 App 注册手机号",
           "captcha_pass_token": "人机验证通行凭证（可选）",
           "phone_model": "Phone model sent to the cloud"
         },
-        "description": "填写手机号后将向台铃云端请求短信验证码。一般可将人机验证通行凭证留空；若云端提示需要验证，请先在官方 App 完成人机验证后再尝试。"
+        "description": "已拥有官方 App Authorization 时，直接填写它即可登录，不会发送短信。留空 Authorization 后填写手机号，系统将请求短信验证码。一般可将人机验证通行凭证留空；若云端提示需要验证，请先在官方 App 完成人机验证后再尝试。"
       },
       "sms_code": {
         "data": {

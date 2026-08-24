@@ -15,7 +15,10 @@ HACS 要求仓库根目录包含 `hacs.json`，组件放在 `custom_components/t
 
 ## 配置方式
 
-在 Home Assistant 的集成配置页面填写台铃智能 App 的注册手机号，点击下一步后系统会向台铃云端请求短信验证码；输入短信码后，组件会自动获取并保存 `Authorization`。**不需要也不应手工填写 Authorization。**
+在 Home Assistant 的集成配置页有两种登录方式：
+
+- 已有官方 App 的 `Authorization`：直接填写并验证，不发送短信，也不需要验证码。
+- 没有 Authorization：填写台铃智能 App 的注册手机号，点击下一步请求短信验证码；输入短信码后，组件会自动获取并保存 Authorization。
 
 短信码只用于当前登录步骤，不会写入 Home Assistant。登录会话会保存在 HA 的配置条目中（与其他云端集成的令牌相同），请勿贴到 GitHub、Issue、截图或聊天中。
 

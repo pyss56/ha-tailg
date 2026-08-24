@@ -30,14 +30,43 @@ class TailgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
-        """Request an SMS code from TAILG."""
+        """Use an existing Authorization or request an SMS code from TAILG."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            phone = user_input[CONF_PHONE].strip()
-            if not phone:
+            token = user_input.get(CONF_TOKEN, "").strip()
+            phone = user_input.get(CONF_PHONE, "").strip()
+            phone_model = user_input[CONF_PHONE_MODEL].strip() or DEFAULT_PHONE_MODEL
+
+            if token:
+                client = TailgClient(
+                    async_get_clientsession(self.hass), token, phone_model
+                )
+                try:
+                    status = await client.async_get_status()
+                except TailgAuthError:
+                    errors["base"] = "invalid_auth"
+                except TailgApiError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    # A manually supplied token is an intentional alternative
+                    # to SMS login. It is never used in a title or log.
+                    unique_source = phone or token
+                    await self.async_set_unique_id(
+                        hashlib.sha256(unique_source.encode()).hexdigest()[:16]
+                    )
+                    self._abort_if_unique_id_configured()
+                    title = str(
+                        status.get("carName")
+                        or status.get("bikeName")
+                        or "TAILG Smart"
+                    )
+                    data = {CONF_TOKEN: token, CONF_PHONE_MODEL: phone_model}
+                    if phone:
+                        data[CONF_PHONE] = phone
+                    return self.async_create_entry(title=title, data=data)
+            elif not phone:
                 errors[CONF_PHONE] = "invalid_phone"
             else:
-                phone_model = user_input[CONF_PHONE_MODEL].strip() or DEFAULT_PHONE_MODEL
                 client = TailgClient(async_get_clientsession(self.hass))
                 try:
                     await client.async_request_login_code(
@@ -57,7 +86,8 @@ class TailgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
-                vol.Required(CONF_PHONE): str,
+                vol.Optional(CONF_TOKEN, default=""): str,
+                vol.Optional(CONF_PHONE, default=""): str,
                 vol.Optional(CONF_CAPTCHA_PASS_TOKEN, default=""): str,
                 vol.Optional(CONF_PHONE_MODEL, default=DEFAULT_PHONE_MODEL): str,
             }
