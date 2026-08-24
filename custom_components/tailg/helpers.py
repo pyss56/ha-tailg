@@ -63,5 +63,15 @@ def safe_status_attributes(data: dict[str, Any]) -> dict[str, Any]:
         "maxMileage",
         "voltage",
         "gpsReportTime",
+        "carLocationAddress",
+        "location",
+        "batteryChargeStatus",
+        "isGps",
+        "isCushionLock",
+        "isNfc",
     )
-    return {key: data[key] for key in allowed if key in data}
+    return {
+        key: value
+        for key in allowed
+        if (value := first_value(data, (key,))) is not None
+    }

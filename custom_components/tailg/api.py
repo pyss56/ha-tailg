@@ -107,6 +107,38 @@ class TailgClient:
             raise TailgApiError("The TAILG cloud returned no vehicle status object")
         return data
 
+    async def async_get_car_control_info(self) -> dict[str, Any]:
+        """Return active vehicle metadata and its latest cloud location."""
+        body, status, _ = await self._async_post(
+            "app/centralControl/carStatus", json={"phoneMode": self._phone_model}
+        )
+        self._raise_for_response(body, status)
+        return _response_data(body)
+
+    async def async_get_latest_record(self) -> dict[str, Any]:
+        """Return the official App's latest current-month trip summary."""
+        body, status, _ = await self._async_post("app/carTravel/currentMonthLatestRecord")
+        self._raise_for_response(body, status)
+        data = body.get("data") if isinstance(body, dict) else None
+        return data if isinstance(data, dict) else {}
+
+    async def async_remote_command(self, command: str, imei: str) -> None:
+        """Submit one explicit remote command for the active vehicle."""
+        paths = {
+            "lock": "app/device/cmd/lock",
+            "unlock": "app/device/cmd/unlock",
+            "start": "app/device/cmd/start",
+            "stop": "app/device/cmd/stop",
+            "find": "app/device/cmd/search",
+            "open_cushion": "app/device/cmd/openCushion",
+        }
+        try:
+            path = paths[command]
+        except KeyError as err:
+            raise TailgApiError("Unsupported remote command") from err
+        body, status, _ = await self._async_post(path, json={"imei": imei})
+        self._raise_for_response(body, status)
+
     @staticmethod
     def _raise_for_response(body: Any, status: int, *, login_request: bool = False) -> None:
         """Turn HTTP and App errors into safe, user-facing integration errors."""
@@ -157,3 +189,13 @@ def _find_token(value: Any) -> str | None:
             if token:
                 return token
     return None
+
+
+def _response_data(body: Any) -> dict[str, Any]:
+    """Extract the data object from a successful response."""
+    if not isinstance(body, dict):
+        raise TailgApiError("The TAILG cloud returned a non-object response")
+    data = body.get("data", body)
+    if not isinstance(data, dict):
+        raise TailgApiError("The TAILG cloud returned no vehicle status object")
+    return data

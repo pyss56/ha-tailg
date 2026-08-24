@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -12,6 +13,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import TailgApiError, TailgAuthError, TailgClient
 from .const import CONF_PHONE_MODEL, CONF_TOKEN, DEFAULT_PHONE_MODEL, DEFAULT_SCAN_INTERVAL, DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class TailgDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -32,10 +35,34 @@ class TailgDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            return await self.client.async_get_status()
+            status = await self.client.async_get_status()
         except TailgAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except TailgApiError as err:
             raise UpdateFailed(str(err)) from err
         except Exception as err:  # Keep unexpected cloud failures visible in HA.
             raise ConfigEntryError(str(err)) from err
+
+        # This read-only endpoint is optional: not every vehicle/account has
+        # current-month travel data, so it must not hide the base vehicle data.
+        latest_record: dict[str, Any] = {}
+        try:
+            latest_record = await self.client.async_get_latest_record()
+        except TailgApiError as err:
+            _LOGGER.debug("TAILG current-month trip summary is unavailable: %s", err)
+        return {"status": status, "latest_record": latest_record}
+
+    async def async_execute_command(self, command: str) -> None:
+        """Execute a user-triggered remote action, then refresh state."""
+        from .helpers import first_value
+
+        imei = first_value(self.data or {}, ("imei",))
+        if not isinstance(imei, str) or not imei:
+            raise UpdateFailed("TAILG did not provide an IMEI for remote control")
+        try:
+            await self.client.async_remote_command(command, imei)
+        except TailgAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except TailgApiError as err:
+            raise UpdateFailed(str(err)) from err
+        await self.async_request_refresh()

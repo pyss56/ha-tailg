@@ -29,10 +29,22 @@
       "vehicle_status": {"name": "车辆状态"},
       "battery": {"name": "电量"},
       "range": {"name": "预计续航"},
-      "voltage": {"name": "电池电压"}
+      "voltage": {"name": "电池电压"},
+      "total_mileage": {"name": "累计/最大里程"},
+      "latest_trip_mileage": {"name": "当月最新行程里程"},
+      "latest_trip_duration": {"name": "当月最新行程时长"},
+      "gps_report_time": {"name": "GPS 上报时间"}
     },
     "device_tracker": {
       "location": {"name": "车辆位置"}
+    },
+    "button": {
+      "lock": {"name": "远程锁车"},
+      "unlock": {"name": "远程解锁"},
+      "start": {"name": "远程启动"},
+      "stop": {"name": "远程停止"},
+      "find_vehicle": {"name": "寻车"},
+      "open_cushion": {"name": "打开座桶"}
     }
   }
 }

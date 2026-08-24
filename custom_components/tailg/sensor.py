@@ -35,6 +35,10 @@ async def async_setup_entry(
             TailgBatterySensor(coordinator, entry),
             TailgRangeSensor(coordinator, entry),
             TailgVoltageSensor(coordinator, entry),
+            TailgTotalMileageSensor(coordinator, entry),
+            TailgLatestTripMileageSensor(coordinator, entry),
+            TailgLatestTripDurationSensor(coordinator, entry),
+            TailgGpsReportTimeSensor(coordinator, entry),
         ]
     )
 
@@ -137,3 +141,71 @@ class TailgVoltageSensor(TailgEntity, SensorEntity):
             self.coordinator.data,
             ("voltage",),
         )
+
+
+class TailgTotalMileageSensor(TailgEntity, SensorEntity):
+    """Vehicle total/maximum mileage reported by the control service."""
+
+    _attr_translation_key = "total_mileage"
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_device_class = SensorDeviceClass.DISTANCE
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_total_mileage"
+
+    @property
+    def native_value(self) -> float | int | None:
+        return first_number(self.coordinator.data, ("maxMileage",))
+
+
+class TailgLatestTripMileageSensor(TailgEntity, SensorEntity):
+    """Mileage for the latest trip in the current month."""
+
+    _attr_translation_key = "latest_trip_mileage"
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_device_class = SensorDeviceClass.DISTANCE
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_latest_trip_mileage"
+
+    @property
+    def native_value(self) -> float | int | None:
+        latest = self.coordinator.data.get("latest_record", {})
+        return first_number(latest, ("mileage",)) if isinstance(latest, dict) else None
+
+
+class TailgLatestTripDurationSensor(TailgEntity, SensorEntity):
+    """Duration text for the latest trip in the current month."""
+
+    _attr_translation_key = "latest_trip_duration"
+    _attr_icon = "mdi:timer-outline"
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_latest_trip_duration"
+
+    @property
+    def native_value(self) -> str | None:
+        latest = self.coordinator.data.get("latest_record", {})
+        if not isinstance(latest, dict):
+            return None
+        value = first_value(latest, ("totalTime",))
+        return str(value) if value is not None else None
+
+
+class TailgGpsReportTimeSensor(TailgEntity, SensorEntity):
+    """Last time the vehicle module reported a GPS record."""
+
+    _attr_translation_key = "gps_report_time"
+    _attr_icon = "mdi:crosshairs-gps"
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_gps_report_time"
+
+    @property
+    def native_value(self) -> str | None:
+        value = first_value(self.coordinator.data, ("gpsReportTime",))
+        return str(value) if value is not None else None
