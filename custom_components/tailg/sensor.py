@@ -35,9 +35,9 @@ async def async_setup_entry(
             TailgBatterySensor(coordinator, entry),
             TailgRangeSensor(coordinator, entry),
             TailgVoltageSensor(coordinator, entry),
-            TailgTotalMileageSensor(coordinator, entry),
             TailgLatestTripMileageSensor(coordinator, entry),
             TailgLatestTripDurationSensor(coordinator, entry),
+            TailgMonthlyTripMileageSensor(coordinator, entry),
             TailgGpsReportTimeSensor(coordinator, entry),
         ]
     )
@@ -75,7 +75,9 @@ class TailgStatusSensor(TailgEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        online = self.coordinator.data.get("online")
+        # Coordinator data also contains the optional trip response, so the
+        # active status object is nested below ``status``.
+        online = first_value(self.coordinator.data, ("online",))
         if isinstance(online, bool):
             return "online" if online else "offline"
         return "unknown"
@@ -143,22 +145,6 @@ class TailgVoltageSensor(TailgEntity, SensorEntity):
         )
 
 
-class TailgTotalMileageSensor(TailgEntity, SensorEntity):
-    """Vehicle total/maximum mileage reported by the control service."""
-
-    _attr_translation_key = "total_mileage"
-    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_device_class = SensorDeviceClass.DISTANCE
-
-    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.entry_id}_total_mileage"
-
-    @property
-    def native_value(self) -> float | int | None:
-        return first_number(self.coordinator.data, ("maxMileage",))
-
-
 class TailgLatestTripMileageSensor(TailgEntity, SensorEntity):
     """Mileage for the latest trip in the current month."""
 
@@ -173,7 +159,8 @@ class TailgLatestTripMileageSensor(TailgEntity, SensorEntity):
     @property
     def native_value(self) -> float | int | None:
         latest = self.coordinator.data.get("latest_record", {})
-        return first_number(latest, ("mileage",)) if isinstance(latest, dict) else None
+        value = first_number(latest, ("mileage",)) if isinstance(latest, dict) else None
+        return _meters_to_kilometers(value)
 
 
 class TailgLatestTripDurationSensor(TailgEntity, SensorEntity):
@@ -191,8 +178,68 @@ class TailgLatestTripDurationSensor(TailgEntity, SensorEntity):
         latest = self.coordinator.data.get("latest_record", {})
         if not isinstance(latest, dict):
             return None
-        value = first_value(latest, ("totalTime",))
-        return str(value) if value is not None else None
+        total_seconds = first_number(latest, ("totalTime",))
+        hours = first_number(latest, ("hours",)) or 0
+        minutes = first_number(latest, ("min", "minutes")) or 0
+        seconds = first_number(latest, ("sec", "seconds")) or 0
+        return _format_duration(total_seconds, hours, minutes, seconds)
+
+
+class TailgMonthlyTripMileageSensor(TailgEntity, SensorEntity):
+    """Current-month riding distance from the App's daily travel history."""
+
+    _attr_translation_key = "monthly_trip_mileage"
+    _attr_native_unit_of_measurement = UnitOfLength.KILOMETERS
+    _attr_device_class = SensorDeviceClass.DISTANCE
+
+    def __init__(self, coordinator: TailgDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_monthly_trip_mileage"
+
+    @property
+    def native_value(self) -> float | int | None:
+        records = self._records
+        if not records:
+            return None
+        total_meters = sum(
+            first_number(record, ("totalMileage",)) or 0 for record in records
+        )
+        return _meters_to_kilometers(total_meters)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose a compact per-day history without location points or IDs."""
+        history: list[dict[str, Any]] = []
+        total_seconds = 0
+        for record in self._records:
+            seconds = first_number(record, ("totalTime",)) or 0
+            total_seconds += int(seconds)
+            history.append(
+                {
+                    "date": first_value(record, ("travelDate",)),
+                    "distance_km": _meters_to_kilometers(
+                        first_number(record, ("totalMileage",))
+                    ),
+                    "duration": _format_duration(
+                        seconds,
+                        first_number(record, ("hours",)) or 0,
+                        first_number(record, ("min", "minutes")) or 0,
+                        first_number(record, ("sec", "seconds")) or 0,
+                    ),
+                }
+            )
+        return {
+            "riding_days": sum(
+                bool(first_number(record, ("totalMileage",))) for record in self._records
+            ),
+            "total_duration": _format_duration(total_seconds, 0, 0, 0),
+            "daily_history": history,
+        }
+
+    @property
+    def _records(self) -> list[dict[str, Any]]:
+        records = self.coordinator.data.get("monthly_travel", [])
+        return records if isinstance(records, list) else []
 
 
 class TailgGpsReportTimeSensor(TailgEntity, SensorEntity):
@@ -209,3 +256,32 @@ class TailgGpsReportTimeSensor(TailgEntity, SensorEntity):
     def native_value(self) -> str | None:
         value = first_value(self.coordinator.data, ("gpsReportTime",))
         return str(value) if value is not None else None
+
+
+def _meters_to_kilometers(value: float | int | None) -> float | None:
+    """Convert the App travel API's meter fields to HA distance units."""
+    if value is None:
+        return None
+    return round(float(value) / 1000, 3)
+
+
+def _format_duration(
+    total_seconds: float | int | None,
+    hours: float | int,
+    minutes: float | int,
+    seconds: float | int,
+) -> str | None:
+    """Format App travel duration, whose ``totalTime`` is in seconds."""
+    if total_seconds is not None:
+        remaining = int(total_seconds)
+        hours, remaining = divmod(remaining, 3600)
+        minutes, seconds = divmod(remaining, 60)
+    if not (hours or minutes or seconds):
+        return None
+    parts: list[str] = []
+    if hours:
+        parts.append(f"{int(hours)}时")
+    if minutes or hours:
+        parts.append(f"{int(minutes)}分")
+    parts.append(f"{int(seconds)}秒")
+    return "".join(parts)

@@ -30,9 +30,9 @@
       "battery": {"name": "电量"},
       "range": {"name": "预计续航"},
       "voltage": {"name": "电池电压"},
-      "total_mileage": {"name": "累计/最大里程"},
       "latest_trip_mileage": {"name": "当月最新行程里程"},
       "latest_trip_duration": {"name": "当月最新行程时长"},
+      "monthly_trip_mileage": {"name": "本月骑行总里程"},
       "gps_report_time": {"name": "GPS 上报时间"}
     },
     "device_tracker": {

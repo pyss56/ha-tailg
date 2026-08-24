@@ -122,6 +122,20 @@ class TailgClient:
         data = body.get("data") if isinstance(body, dict) else None
         return data if isinstance(data, dict) else {}
 
+    async def async_get_monthly_travel(
+        self, frame: str, user_id: str, query_month: str
+    ) -> list[dict[str, Any]]:
+        """Return the official App's per-day travel summaries for one month."""
+        body, status, _ = await self._async_post(
+            "app/centralControl/deviceTravel",
+            json={"queryMonth": query_month, "frame": frame, "uid": user_id},
+        )
+        self._raise_for_response(body, status)
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, list):
+            return []
+        return [item for item in data if isinstance(item, dict)]
+
     async def async_remote_command(self, command: str, imei: str) -> None:
         """Submit one explicit remote command for the active vehicle."""
         paths = {

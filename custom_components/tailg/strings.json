@@ -30,9 +30,9 @@
       "battery": {"name": "Battery"},
       "range": {"name": "Estimated range"},
       "voltage": {"name": "Battery voltage"},
-      "total_mileage": {"name": "Total/maximum mileage"},
       "latest_trip_mileage": {"name": "Latest trip mileage"},
       "latest_trip_duration": {"name": "Latest trip duration"},
+      "monthly_trip_mileage": {"name": "This month's riding distance"},
       "gps_report_time": {"name": "GPS report time"}
     },
     "device_tracker": {
