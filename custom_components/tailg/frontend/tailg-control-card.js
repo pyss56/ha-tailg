@@ -1,5 +1,6 @@
 /**
- * Tailg Control Card — remote-control panel for the TAILG Smart integration.
+ * Tailg Control Card — vehicle overview + remote-control panel for the
+ * TAILG Smart integration (v2, inspired by the TAILG app / wongz card layout).
  *
  * Auto-discovers the integration's button / binary_sensor / sensor entities
  * from the entity registry (platform === "tailg"), so no entity IDs need to
@@ -11,14 +12,61 @@
  */
 const BUTTON_ORDER = ["lock", "unlock", "start", "stop", "find_vehicle", "open_cushion"];
 const BUTTON_LABELS = {
-  lock: "远程锁车",
-  unlock: "远程解锁",
-  start: "远程启动",
-  stop: "远程停止",
+  lock: "锁车",
+  unlock: "解锁",
+  start: "启动",
+  stop: "停止",
   find_vehicle: "寻车",
-  open_cushion: "打开座桶",
+  open_cushion: "座桶",
 };
-const STATUS_KEYS = ["power", "defence", "online", "battery", "voltage", "gps_report_time"];
+const BUTTON_ICONS = {
+  lock: "mdi:lock",
+  unlock: "mdi:lock-open-variant",
+  start: "mdi:power",
+  stop: "mdi:power-off",
+  find_vehicle: "mdi:map-marker-radius",
+  open_cushion: "mdi:seat",
+};
+const STATUS_KEYS = [
+  "power",
+  "defence",
+  "online",
+  "battery",
+  "voltage",
+  "range",
+  "monthly_trip_mileage",
+  "latest_trip_mileage",
+  "latest_trip_duration",
+  "gps_report_time",
+];
+const METRIC_KEYS = [
+  ["range", "预计续航", "km"],
+  ["voltage", "电池电压", "V"],
+  ["monthly_trip_mileage", "本月骑行", "km"],
+  ["latest_trip_mileage", "最近行程", "km"],
+];
+
+function batteryIcon(pct) {
+  if (pct == null || isNaN(pct)) return "mdi:battery-unknown";
+  if (pct >= 95) return "mdi:battery";
+  if (pct >= 85) return "mdi:battery-90";
+  if (pct >= 75) return "mdi:battery-80";
+  if (pct >= 65) return "mdi:battery-70";
+  if (pct >= 55) return "mdi:battery-60";
+  if (pct >= 45) return "mdi:battery-50";
+  if (pct >= 35) return "mdi:battery-40";
+  if (pct >= 25) return "mdi:battery-30";
+  if (pct >= 15) return "mdi:battery-20";
+  if (pct >= 5) return "mdi:battery-10";
+  return "mdi:battery-alert-variant-outline";
+}
+
+function batteryClass(pct) {
+  if (pct == null || isNaN(pct)) return "empty";
+  if (pct < 20) return "critical";
+  if (pct < 40) return "low";
+  return "";
+}
 
 class TailgControlCard extends HTMLElement {
   constructor() {
@@ -49,7 +97,7 @@ class TailgControlCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 5;
+    return 6;
   }
 
   disconnectedCallback() {
@@ -58,7 +106,7 @@ class TailgControlCard extends HTMLElement {
 
   _discover() {
     const hass = this._hass;
-    const result = { buttons: [], status: {} };
+    const result = { buttons: [], status: {}, tracker: null };
     if (!hass) return result;
     const deviceId = this._config && this._config.device_id;
     const reg = hass.entities || {};
@@ -72,6 +120,8 @@ class TailgControlCard extends HTMLElement {
         result.buttons.push({ id, key });
       } else if (STATUS_KEYS.includes(key) && !result.status[key]) {
         result.status[key] = id;
+      } else if (id.startsWith("device_tracker.") && !result.tracker) {
+        result.tracker = id;
       }
     }
     if (result.buttons.length || Object.keys(result.status).length) {
@@ -88,13 +138,18 @@ class TailgControlCard extends HTMLElement {
       if (id.startsWith("button.")) {
         const hit = nameToKey.find(([, label]) => short === label || label.endsWith(short) || short.endsWith(label));
         if (hit) result.buttons.push({ id, key: hit[0] });
+      } else if (id.startsWith("device_tracker.")) {
+        if (!result.tracker && name.includes("车辆位置")) result.tracker = id;
       } else if (id.startsWith("binary_sensor.")) {
         if (name.includes("通电状态")) result.status.power = id;
         else if (name.includes("防盗设防")) result.status.defence = id;
         else if (name.includes("车辆在线")) result.status.online = id;
       } else if (id.startsWith("sensor.")) {
         if (!result.status.battery && name.includes("电量")) result.status.battery = id;
-        else if (!result.status.voltage && name.includes("电池电压")) result.status.voltage = id;
+        else if (!result.status.voltage && name.includes("电压")) result.status.voltage = id;
+        else if (!result.status.range && name.includes("续航")) result.status.range = id;
+        else if (!result.status.monthly_trip_mileage && name.includes("本月骑行总里程")) result.status.monthly_trip_mileage = id;
+        else if (!result.status.latest_trip_mileage && name.includes("当月最新行程里程")) result.status.latest_trip_mileage = id;
         else if (!result.status["gps_report_time"] && name.includes("GPS 上报时间")) result.status["gps_report_time"] = id;
       }
     }
@@ -123,6 +178,12 @@ class TailgControlCard extends HTMLElement {
     return `${Math.floor(sec / 3600)} 小时前`;
   }
 
+  _numState(st) {
+    if (!st) return null;
+    const v = Number(st.state);
+    return isNaN(v) ? null : v;
+  }
+
   _render() {
     const root = this.shadowRoot.getElementById("root");
     if (!root || !this._hass) return;
@@ -133,52 +194,66 @@ class TailgControlCard extends HTMLElement {
     const defence = stateOf("defence");
     const online = stateOf("online");
     const battery = stateOf("battery");
-    const voltage = stateOf("voltage");
     const gps = stateOf("gps_report_time");
 
-    const chips = [];
+    const batteryPct = this._numState(battery);
+    const onlineOn = online && online.state === "on";
+
+    // Vehicle name: friendly name of the battery sensor minus the "电量" suffix.
+    let vehicleName = (this._config && this._config.name) || "";
+    if (!vehicleName) {
+      const fn = (battery && battery.attributes && battery.attributes.friendly_name) ||
+        (power && power.attributes && power.attributes.friendly_name) || "";
+      vehicleName = String(fn).replace(/\s*(电量|通电状态|电池电压|车辆在线|车辆状态|车辆位置)$/, "").trim() || "台铃电动车";
+    }
+
+    const title = (this._config && this._config.title) || "";
+    const subBits = [];
+    if (online) subBits.push(onlineOn ? "在线" : "离线");
+    if (gps) {
+      const ago = this._timeAgo(gps.last_reported || gps.last_updated);
+      subBits.push(`定位 ${this._fmtClock(gps.state)}${ago ? " (" + ago + ")" : ""}`);
+    }
+
+    const pills = [];
     if (power) {
       const on = power.state === "on";
-      chips.push({
-        k: "通电状态 (acc)",
-        v: on ? "已通电" : power.state === "off" ? "未通电" : "未知",
+      pills.push({
+        icon: "mdi:power",
+        label: "通电",
+        value: on ? "已通电" : power.state === "off" ? "未通电" : "未知",
         cls: on ? "good" : "muted",
       });
     }
     if (defence) {
       const on = defence.state === "on";
-      chips.push({
-        k: "防盗设防",
-        v: on ? "已设防 / 已锁" : defence.state === "off" ? "已解锁" : "未知",
+      pills.push({
+        icon: on ? "mdi:shield-check" : "mdi:shield-off-outline",
+        label: "防盗",
+        value: on ? "已设防" : defence.state === "off" ? "已解锁" : "未知",
         cls: on ? "warn" : "good",
       });
     }
     if (online) {
-      const on = online.state === "on";
-      chips.push({
-        k: "车辆在线（推断）",
-        v: on ? "在线" : online.state === "off" ? "离线" : "未知",
-        cls: on ? "good" : "muted",
-      });
-    }
-    if (battery) {
-      const unit = (battery.attributes && battery.attributes.unit_of_measurement) || "%";
-      chips.push({ k: "电量", v: `${battery.state}${unit}`, cls: "" });
-    }
-    if (voltage) {
-      const unit = (voltage.attributes && voltage.attributes.unit_of_measurement) || "V";
-      chips.push({ k: "电池电压", v: `${voltage.state}${unit}`, cls: "" });
-    }
-    if (gps) {
-      chips.push({
-        k: "GPS 上报",
-        v: this._fmtClock(gps.state),
-        sub: this._timeAgo(gps.last_reported || gps.last_updated),
-        cls: "",
+      pills.push({
+        icon: onlineOn ? "mdi:wifi" : "mdi:wifi-off",
+        label: "连接",
+        value: onlineOn ? "在线" : online.state === "off" ? "离线" : "未知",
+        cls: onlineOn ? "good" : "muted",
       });
     }
 
-    const title = (this._config && this._config.title) || "台铃远程控制";
+    const metricsHtml = METRIC_KEYS.map(([key, label, fallbackUnit]) => {
+      const st = stateOf(key);
+      const val = this._numState(st);
+      const unit = (st && st.attributes && st.attributes.unit_of_measurement) || fallbackUnit;
+      const shown = val == null ? "—" : (Math.round(val * 10) / 10).toString();
+      return `<div class="metric">
+        <div class="metric-value">${shown}<small>${shown === "—" ? "" : unit}</small></div>
+        <div class="metric-label">${label}</div>
+      </div>`;
+    }).join("");
+
     const noteHtml = this._note
       ? `<div class="note ${this._note.ok ? "ok" : "err"}">${this._note.text}</div>`
       : "";
@@ -189,31 +264,49 @@ class TailgControlCard extends HTMLElement {
             const st = states[b.id];
             const label =
               (st && st.attributes && st.attributes.friendly_name
-                ? String(st.attributes.friendly_name).split(" ").pop()
+                ? String(st.attributes.friendly_name).split(" ").pop().replace(/^远程/, "")
                 : "") || BUTTON_LABELS[b.key] || b.key;
             const busy = this._busy === b.id;
             return `<button data-entity="${b.id}" class="act ${b.key}${busy ? " busy" : ""}" ${
               this._busy ? "disabled" : ""
-            }>${busy ? "发送中…" : label}</button>`;
+            }>
+              <ha-icon icon="${BUTTON_ICONS[b.key] || "mdi:gesture-tap-button"}"></ha-icon>
+              <span>${busy ? "发送中…" : label}</span>
+            </button>`;
           })
           .join("")
       : `<div class="empty">未找到台铃按钮实体。请确认 TAILG Smart 集成已加载，或在卡片配置里指定 device_id。</div>`;
 
     root.innerHTML = `
       <ha-card>
-        <div class="head">
-          <div class="title">${title}</div>
-          ${noteHtml}
+        <div class="header">
+          <div class="header-icon"><ha-icon icon="mdi:moped-electric"></ha-icon></div>
+          <div class="header-title">
+            <div class="header-name">${title || vehicleName}</div>
+            <div class="header-sub">
+              <span class="status-dot ${onlineOn ? "online" : ""}"></span>
+              <span>${subBits.join(" · ") || "状态未知"}</span>
+            </div>
+          </div>
+          <div class="battery-badge ${batteryClass(batteryPct)}">
+            <ha-icon icon="${batteryIcon(batteryPct)}"></ha-icon>
+            <span class="pct">${batteryPct != null ? batteryPct + "%" : "--"}</span>
+          </div>
         </div>
-        <div class="chips">${chips
-          .map(
-            (c) =>
-              `<div class="chip"><div class="k">${c.k}</div><div class="v ${c.cls || ""}">${c.v}${
-                c.sub ? `<small>${c.sub}</small>` : ""
-              }</div></div>`
-          )
-          .join("")}</div>
+
+        <div class="metrics">${metricsHtml}</div>
+
+        <div class="pills">
+          ${pills
+            .map(
+              (p) =>
+                `<div class="pill"><ha-icon icon="${p.icon}"></ha-icon><span class="pill-v ${p.cls}">${p.value}</span><span class="pill-k">${p.label}</span></div>`
+            )
+            .join("")}
+        </div>
+
         <div class="btns">${buttonsHtml}</div>
+        ${noteHtml}
       </ha-card>
     `;
   }
@@ -222,7 +315,7 @@ class TailgControlCard extends HTMLElement {
     const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-entity]") : null;
     if (!btn || this._busy || !this._hass) return;
     const entityId = btn.getAttribute("data-entity");
-    const label = btn.textContent.trim();
+    const label = (btn.textContent || "").trim();
     this._busy = entityId;
     this._note = { ok: true, text: `${label} 发送中…` };
     this._render();
@@ -248,40 +341,53 @@ class TailgControlCard extends HTMLElement {
     ha-card {
       background: var(--ha-card-background, var(--card-background-color, #fff));
       color: var(--primary-text-color, #1a1a1a);
-      border-radius: var(--ha-card-border-radius, 12px);
+      border-radius: var(--ha-card-border-radius, 16px);
       border: 1px solid var(--divider-color, rgba(127,127,127,.25));
       box-shadow: var(--ha-card-box-shadow, none);
       padding: 16px;
       font-family: var(--paper-font-body1_-_font-family, inherit);
     }
-    .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-    .title { font-size: 16px; font-weight: 600; }
-    .note { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
-    .note.ok { background: rgba(46,160,67,.15); color: var(--success-color, #2e7d32); }
-    .note.err { background: rgba(217,83,79,.15); color: var(--error-color, #c62828); }
-    .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 14px; }
-    .chip { background: var(--secondary-background-color, rgba(127,127,127,.08)); border-radius: 10px; padding: 8px 10px; }
-    .chip .k { font-size: 11px; color: var(--secondary-text-color, #6b7280); margin-bottom: 2px; }
-    .chip .v { font-size: 14px; font-weight: 600; }
-    .chip .v small { display: block; font-size: 10.5px; font-weight: 400; color: var(--secondary-text-color, #6b7280); }
-    .good { color: var(--success-color, #2e7d32); }
-    .warn { color: var(--warning-color, #ed6c02); }
+    .header { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.25)); }
+    .header-icon { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 50%; flex: 0 0 auto; color: #fff; background: linear-gradient(135deg, #3b82f6, #2563eb); box-shadow: 0 2px 8px rgba(37,99,235,.35); }
+    .header-icon ha-icon { --mdc-icon-size: 24px; }
+    .header-title { flex: 1; min-width: 0; }
+    .header-name { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-sub { margin-top: 3px; font-size: 12px; color: var(--secondary-text-color, #6b7280); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--disabled-text-color, #9ca3af); display: inline-block; flex: 0 0 auto; }
+    .status-dot.online { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+    .battery-badge { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 0 auto; min-width: 46px; color: var(--primary-text-color, #1a1a1a); }
+    .battery-badge ha-icon { --mdc-icon-size: 24px; }
+    .battery-badge .pct { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+    .battery-badge.low { color: #f59e0b; }
+    .battery-badge.critical { color: #ef4444; }
+    .battery-badge.empty { color: var(--secondary-text-color, #6b7280); }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .metric { text-align: center; padding: 8px 4px; border-radius: 10px; background: var(--secondary-background-color, rgba(127,127,127,.08)); }
+    .metric-value { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .metric-value small { font-size: 11px; font-weight: 400; color: var(--secondary-text-color, #6b7280); margin-left: 2px; }
+    .metric-label { margin-top: 2px; font-size: 11px; color: var(--secondary-text-color, #6b7280); }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .pill { flex: 1 1 0; min-width: 92px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; border-radius: 999px; background: var(--secondary-background-color, rgba(127,127,127,.08)); font-size: 12px; }
+    .pill ha-icon { --mdc-icon-size: 16px; color: var(--secondary-text-color, #6b7280); }
+    .pill-v { font-weight: 600; }
+    .pill-k { color: var(--secondary-text-color, #6b7280); }
+    .good { color: var(--success-color, #22c55e); }
+    .warn { color: var(--warning-color, #f59e0b); }
     .muted { color: var(--secondary-text-color, #6b7280); }
-    .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-    button.act {
-      padding: 12px 10px; font-size: 14px; font-weight: 600; cursor: pointer;
-      border-radius: 10px; color: var(--primary-text-color, #1a1a1a);
-      border: 1px solid var(--divider-color, rgba(127,127,127,.35));
-      background: var(--secondary-background-color, rgba(127,127,127,.08));
-      transition: transform .06s ease, filter .15s ease;
-    }
+    .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 12px; border-top: 1px solid var(--divider-color, rgba(127,127,127,.25)); }
+    @media (min-width: 560px) { .btns { grid-template-columns: repeat(6, 1fr); } }
+    button.act { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 10px; color: var(--primary-text-color, #1a1a1a); border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, rgba(127,127,127,.08)); transition: transform .06s ease, filter .15s ease; -webkit-tap-highlight-color: transparent; }
+    button.act ha-icon { --mdc-icon-size: 20px; }
     button.act:hover { filter: brightness(0.96); }
-    button.act:active { transform: scale(.98); }
+    button.act:active { transform: scale(.97); }
     button.act:disabled { opacity: .45; cursor: not-allowed; }
-    button.lock { border-color: var(--warning-color, #ed6c02); }
-    button.unlock { border-color: var(--success-color, #2e7d32); }
-    button.start { border-color: var(--primary-color, #03a9f4); }
-    button.stop { border-color: var(--error-color, #c62828); }
+    button.lock { border-color: rgba(245,158,11,.55); }
+    button.unlock { border-color: rgba(34,197,94,.55); }
+    button.start { border-color: rgba(59,130,246,.55); }
+    button.stop { border-color: rgba(239,68,68,.55); }
+    .note { margin-top: 10px; font-size: 12.5px; padding: 6px 10px; border-radius: 10px; }
+    .note.ok { background: rgba(34,197,94,.15); color: var(--success-color, #16a34a); }
+    .note.err { background: rgba(239,68,68,.15); color: var(--error-color, #c62828); }
     .empty { font-size: 12.5px; color: var(--secondary-text-color, #6b7280); grid-column: 1 / -1; }
   `;
 }
@@ -292,7 +398,7 @@ if (!customElements.get("tailg-control-card")) {
   window.customCards.push({
     type: "tailg-control-card",
     name: "台铃远程控制",
-    description: "台铃电动车状态与远程控制按钮（自动发现实体）",
+    description: "台铃电动车状态（电量/续航/电压/在线）与远程控制按钮（自动发现实体）",
     preview: true,
   });
 }

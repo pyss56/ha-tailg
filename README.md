@@ -55,9 +55,9 @@ days: 14
 
 ## 远程控制面板卡片
 
-组件还内置一个远程控制卡片，自动发现台铃实体的状态（通电、设防、在线、电量、电压、GPS 上报）和六个控制按钮，直接在仪表盘里操作，无需配置实体 ID。
+组件还内置一个车辆总览 + 远程控制卡片，自动发现台铃实体（电量、续航、电压、本月骑行、最近行程、通电、设防、在线、GPS 上报）和六个控制按钮，外观参照台铃 App 与社区卡片，直接在仪表盘里操作，无需配置实体 ID。
 
-1. 设置 → 仪表盘 → 右上角三点 → **资源** → 添加资源：`/api/tailg/static/tailg-control-card.js`，类型选择 **JavaScript 模块**。
+1. 设置 → 仪表盘 → 右上角三点 → **资源** → 添加资源：`/api/tailg/static/tailg-control-card.js`，类型选择 **JavaScript 模块**（骑行历史卡片对应 `/api/tailg/static/tailg-history-card.js`）。
 2. 在仪表盘添加卡片，选择手动卡片并填入：
 
 ```yaml
@@ -67,6 +67,23 @@ title: 台铃远程控制
 ```
 
 卡片会调用 `button.press` 服务，点击后显示命令是否被云端受理；只在按下按钮时发送指令。
+
+### 定位与踪迹
+
+车辆位置实体 `device_tracker.*` 同时提供了经纬度，可直接挂到高德地图卡片（`custom:amap-map-card`）上，并开启 `history: true` 查看历史轨迹回放：
+
+```yaml
+type: custom:amap-map-card
+center: [31.812, 121.672]
+zoom: 14
+height: 380px
+history: true
+entities:
+  - entity: device_tracker.you_jun_2025ebchao_neng_kq12eban_zs_a
+    name: 台铃
+```
+
+在「地图」仪表盘或独立「台铃」页里添加上面的实体即可显示定位，点击地图上的轨迹按钮可查看 recorder 中的历史足迹。
 
 集成包含远程锁车、解锁、启动、停止、寻车和开座桶按钮。0.2.9 起这些按钮**默认启用**，可直接在设备页面使用；不想用的按钮仍可在实体设置中单独禁用。每次按下都会向台铃云端发送真实车辆指令，因此只应在确认车辆状态和周边安全后使用。轮询、刷新和重启不会触发任何控制。
 
