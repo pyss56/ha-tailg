@@ -9,7 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import TailgDataUpdateCoordinator
-from .helpers import first_value
+from .helpers import command_imei
 from .sensor import TailgEntity
 
 _COMMANDS = {
@@ -62,7 +62,7 @@ class TailgCommandButton(TailgEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and bool(first_value(self.coordinator.data or {}, ("imei",)))
+        return super().available and bool(command_imei(self.coordinator.data or {}))
 
     async def async_press(self) -> None:
         """Send the selected command to the TAILG cloud."""

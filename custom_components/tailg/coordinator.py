@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import TailgApiError, TailgAuthError, TailgClient
 from .const import CONF_PHONE_MODEL, CONF_TOKEN, DEFAULT_PHONE_MODEL, DEFAULT_SCAN_INTERVAL, DOMAIN
-from .helpers import first_value
+from .helpers import command_imei, first_value
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,8 +71,8 @@ class TailgDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_execute_command(self, command: str) -> None:
         """Execute a user-triggered remote action, then refresh state."""
-        imei = first_value(self.data or {}, ("imei",))
-        if not isinstance(imei, str) or not imei:
+        imei = command_imei(self.data or {})
+        if not imei:
             raise UpdateFailed("TAILG did not provide an IMEI for remote control")
         try:
             await self.client.async_remote_command(command, imei)

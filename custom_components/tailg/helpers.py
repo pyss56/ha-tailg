@@ -48,6 +48,31 @@ def first_number(data: dict[str, Any], names: tuple[str, ...]) -> float | int | 
     return None
 
 
+# Vehicle types whose control commands must be addressed by the GPS module
+# IMEI (``imeiGps``) instead of the composite head-unit ``imei`` string.
+# Mirrors the official app's GPS_MODEL_TYPES set.
+GPS_MODEL_TYPES = frozenset({3, 8, 1501, 1601, 1701})
+
+
+def command_imei(data: dict[str, Any]) -> str | None:
+    """Return the IMEI the cloud control endpoints expect for this vehicle.
+
+    For GPS models the cloud only accepts ``imeiGps``; sending the composite
+    ``imei`` (e.g. "A6280001280-00000/...") makes the cloud answer
+    "当前车辆不在线" even while the vehicle is online.
+    """
+    imei_gps = first_value(data, ("imeiGps",))
+    model_type = first_number(data, ("modelType",))
+    if isinstance(imei_gps, str) and imei_gps.strip() and (
+        model_type is None or model_type in GPS_MODEL_TYPES
+    ):
+        return imei_gps.strip()
+    imei = first_value(data, ("imei",))
+    if isinstance(imei, str) and imei.strip():
+        return imei.strip()
+    return None
+
+
 def vehicle_name(data: dict[str, Any]) -> str:
     """Get a safe display name before the final model mapping is known."""
     value = first_value(data, ("carName", "bikeName", "vehicleName", "modelName", "name"))
