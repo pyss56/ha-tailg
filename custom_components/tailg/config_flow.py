@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from typing import Any
 
@@ -68,21 +69,33 @@ class TailgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors[CONF_PHONE] = "invalid_phone"
             else:
                 client = TailgClient(async_get_clientsession(self.hass))
-                try:
-                    await client.async_request_login_code(
-                        phone, user_input.get(CONF_CAPTCHA_PASS_TOKEN, "").strip()
-                    )
-                except TailgApiError as err:
-                    errors["base"] = (
-                        "captcha_required" if str(err) == "captcha_required" else "cannot_connect"
-                    )
-                else:
-                    self._pending = {
-                        CONF_PHONE: phone,
-                        CONF_PHONE_MODEL: phone_model,
-                        CONF_MAC_CODE: _mac_code_for_phone(phone),
-                    }
-                    return await self.async_step_sms_code()
+                raw_captcha = user_input.get(CONF_CAPTCHA_PASS_TOKEN, "").strip()
+                captcha_pass_token = ""
+                if raw_captcha:
+                    try:
+                        captcha_pass_token = await _resolve_captcha_pass_token(
+                            client, raw_captcha
+                        )
+                    except TailgApiError:
+                        errors[CONF_CAPTCHA_PASS_TOKEN] = "invalid_captcha"
+                if not errors:
+                    try:
+                        await client.async_request_login_code(
+                            phone, captcha_pass_token
+                        )
+                    except TailgApiError as err:
+                        errors["base"] = (
+                            "captcha_required"
+                            if str(err) == "captcha_required"
+                            else "cannot_connect"
+                        )
+                    else:
+                        self._pending = {
+                            CONF_PHONE: phone,
+                            CONF_PHONE_MODEL: phone_model,
+                            CONF_MAC_CODE: _mac_code_for_phone(phone),
+                        }
+                        return await self.async_step_sms_code()
 
         schema = vol.Schema(
             {
@@ -139,6 +152,34 @@ class TailgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required(CONF_SMS_CODE): str}),
             errors=errors,
         )
+
+
+async def _resolve_captcha_pass_token(client: TailgClient, raw: str) -> str:
+    """Turn ``ticket|randstr`` / JSON slider output into a pass token.
+
+    A value that is not in either combined format is assumed to already be a
+    captchaPassToken issued by the official flow.
+    """
+    ticket = ""
+    randstr = ""
+    if raw.startswith("{"):
+        try:
+            payload = json.loads(raw)
+        except ValueError as err:
+            raise TailgApiError("Invalid slider result") from err
+        if isinstance(payload, dict):
+            ticket = str(payload.get("ticket") or "").strip()
+            randstr = str(payload.get("randstr") or "").strip()
+    elif "|" in raw:
+        ticket, _, randstr = raw.partition("|")
+        ticket = ticket.strip()
+        randstr = randstr.strip()
+    else:
+        return raw
+
+    if not ticket or not randstr:
+        raise TailgApiError("Incomplete slider result")
+    return await client.async_verify_slider(ticket, randstr)
 
 
 def _mac_code_for_phone(phone: str) -> str:

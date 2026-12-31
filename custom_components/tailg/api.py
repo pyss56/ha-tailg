@@ -46,6 +46,24 @@ class TailgClient:
             headers["Authorization"] = self._token
         return headers
 
+    async def async_verify_slider(self, ticket: str, randstr: str) -> str:
+        """Exchange a Tencent slider ticket for a one-time SMS pass token."""
+        body, status, _ = await self._async_post(
+            "app/captcha/slider/verify",
+            json={"ticket": ticket, "randstr": randstr},
+        )
+        self._raise_for_response(body, status)
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, dict):
+            raise TailgApiError("The TAILG cloud returned no slider result")
+        passed = data.get("passed")
+        pass_token = str(data.get("captchaPassToken") or "").strip()
+        if not passed or not pass_token:
+            raise TailgApiError(
+                str(data.get("captchaMsg") or "The slider verification did not pass")
+            )
+        return pass_token
+
     async def async_request_login_code(
         self, phone: str, captcha_pass_token: str = ""
     ) -> None:

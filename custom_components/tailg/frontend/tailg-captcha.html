@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台铃智能 · 人机验证</title>
+  <script src="https://captcha.253.com/TJCaptcha.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --text: #1f2329;
+      --muted: #6b7280;
+      --primary: #1e88e5;
+      --ok: #0e9f6e;
+      --border: #e5e7eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111827;
+        --card: #1f2937;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --primary: #60a5fa;
+        --ok: #34d399;
+        --border: #374151;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .wrap { width: 100%; max-width: 460px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 18px 22px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+    }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { font-size: 14px; line-height: 1.65; color: var(--muted); margin: 0 0 14px; }
+    ol { padding-left: 20px; margin: 0 0 16px; font-size: 14px; line-height: 1.75; color: var(--text); }
+    #targetEmbed {
+      min-height: 240px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 12px 8px;
+      margin-bottom: 14px;
+      overflow: hidden;
+    }
+    .status { font-size: 14px; margin: 0 0 10px; color: var(--muted); min-height: 20px; }
+    .status.ok { color: var(--ok); font-weight: 600; }
+    .status.err { color: #e02424; }
+    .result { display: none; }
+    .result.show { display: block; }
+    textarea {
+      width: 100%;
+      min-height: 96px;
+      resize: vertical;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      word-break: break-all;
+      margin-bottom: 10px;
+    }
+    .actions { display: flex; gap: 10px; }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--primary);
+      color: #fff;
+    }
+    button.secondary { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+    .hint {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(30, 136, 229, 0.08);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>台铃智能 · 人机验证</h1>
+      <p>台铃云端在发送登录短信前要求先完成滑块验证。请在本页完成官方滑块，然后把结果粘贴回 Home Assistant。</p>
+      <ol>
+        <li>在下方拖动滑块，完成腾讯验证码；</li>
+        <li>验证通过后，下方会生成一串「验证结果」，点「复制」；</li>
+        <li>回到 Home Assistant 的 TAILG Smart 配置页面，把结果粘贴到「人机验证结果」一栏并提交。</li>
+      </ol>
+
+      <div id="targetEmbed"></div>
+      <div class="status" id="status">正在加载滑块…</div>
+
+      <div class="result" id="result">
+        <textarea id="resultText" readonly aria-label="滑块验证结果"></textarea>
+        <div class="actions">
+          <button id="copyBtn" type="button">复制验证结果</button>
+          <button id="retryBtn" type="button" class="secondary">重新验证</button>
+        </div>
+      </div>
+
+      <div class="hint">验证结果仅在本地浏览器生成，并一次性提交给台铃云端；本页面不会保存或上传任何账号信息。结果约 5 分钟内有效，且只能使用一次，提交失败请重新完成滑块。</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var statusEl = document.getElementById("status");
+      var resultEl = document.getElementById("result");
+      var resultText = document.getElementById("resultText");
+      var copyBtn = document.getElementById("copyBtn");
+      var retryBtn = document.getElementById("retryBtn");
+      var embedEl = document.getElementById("targetEmbed");
+      var captcha = null;
+
+      function setStatus(text, kind) {
+        statusEl.textContent = text;
+        statusEl.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function showResult(ticket, randstr) {
+        var combined = ticket + "|" + randstr;
+        resultText.value = combined;
+        resultEl.classList.add("show");
+        setStatus("验证成功，请复制验证结果并粘贴回 Home Assistant。", "ok");
+      }
+
+      function showError(text) {
+        resultEl.classList.remove("show");
+        setStatus(text || "验证失败，请重试。", "err");
+      }
+
+      function init() {
+        resultEl.classList.remove("show");
+        resultText.value = "";
+        embedEl.innerHTML = "";
+        if (typeof window.TencentCaptcha !== "function") {
+          showError("滑块脚本加载失败，请检查网络后刷新本页。");
+          return;
+        }
+        setStatus("请拖动滑块完成验证…");
+        try {
+          captcha = new window.TencentCaptcha(
+            embedEl,
+            "199180182",
+            function (res) {
+              if (!res) {
+                showError("验证被取消，请重试。");
+                return;
+              }
+              if (res.ticket && !res.errorCode) {
+                showResult(res.ticket, res.randstr || "");
+              } else if (res.errorCode) {
+                showError("验证失败（错误码 " + res.errorCode + "），请重试。");
+              } else {
+                showError("验证未通过，请重新拖动滑块。");
+              }
+            },
+            {
+              type: "embed",
+              ready: function () { setStatus("请拖动滑块完成验证…"); },
+            }
+          );
+          captcha.show();
+        } catch (err) {
+          showError("初始化滑块失败，请刷新本页重试。");
+        }
+      }
+
+      copyBtn.addEventListener("click", function () {
+        var text = resultText.value;
+        if (!text) return;
+        function done() {
+          copyBtn.textContent = "已复制";
+          setTimeout(function () { copyBtn.textContent = "复制验证结果"; }, 1600);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(function () {
+            resultText.select();
+            document.execCommand("copy");
+            done();
+          });
+        } else {
+          resultText.select();
+          document.execCommand("copy");
+          done();
+        }
+      });
+
+      retryBtn.addEventListener("click", init);
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>

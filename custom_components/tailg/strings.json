@@ -5,10 +5,10 @@
         "data": {
           "token": "台铃智能 App Authorization（可选）",
           "phone": "台铃智能 App 注册手机号",
-          "captcha_pass_token": "人机验证通行凭证（可选）",
+          "captcha_pass_token": "人机验证结果（滑块 ticket|randstr，或 captchaPassToken）",
           "phone_model": "Phone model sent to the cloud"
         },
-        "description": "已拥有官方 App Authorization 时，直接填写它即可登录，不会发送短信。留空 Authorization 后填写手机号，系统将请求短信验证码。一般可将人机验证通行凭证留空；若云端提示需要验证，请先在官方 App 完成人机验证后再尝试。"
+        "description": "已有官方 App 的 Authorization 时，直接填写即可登录，不需要验证码。使用手机号登录时：先在浏览器打开 http://<Home Assistant 地址>/api/tailg/static/tailg-captcha.html 完成官方滑块，把页面生成的结果（ticket|randstr）粘贴到「人机验证结果」后再提交；系统会换取一次性通行凭证并发送短信验证码。"
       },
       "sms_code": {
         "data": {
@@ -21,32 +21,67 @@
       "cannot_connect": "Could not authenticate or obtain vehicle status.",
       "invalid_auth": "手机号、短信验证码或登录会话无效。",
       "invalid_phone": "请输入有效的手机号。",
-      "captcha_required": "台铃云端要求人机验证。请在官方 App 完成验证后重试，或填写它提供的通行凭证。"
+      "captcha_required": "台铃云端要求人机验证。请打开滑块验证页面完成验证，把生成的结果粘贴到「人机验证结果」后重试。",
+      "invalid_captcha": "滑块验证结果无效、已过期或已使用，请重新打开滑块页面获取。"
     }
   },
   "entity": {
     "sensor": {
-      "vehicle_status": {"name": "Vehicle status"},
-      "battery": {"name": "Battery"},
-      "range": {"name": "Estimated range"},
-      "voltage": {"name": "Battery voltage"},
-      "latest_trip_mileage": {"name": "Latest trip mileage"},
-      "latest_trip_duration": {"name": "Latest trip duration"},
-      "monthly_trip_mileage": {"name": "This month's riding distance"},
-      "gps_report_time": {"name": "GPS report time"},
-      "latitude": {"name": "Latitude"},
-      "longitude": {"name": "Longitude"}
+      "vehicle_status": {
+        "name": "Vehicle status"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "range": {
+        "name": "Estimated range"
+      },
+      "voltage": {
+        "name": "Battery voltage"
+      },
+      "latest_trip_mileage": {
+        "name": "Latest trip mileage"
+      },
+      "latest_trip_duration": {
+        "name": "Latest trip duration"
+      },
+      "monthly_trip_mileage": {
+        "name": "This month's riding distance"
+      },
+      "gps_report_time": {
+        "name": "GPS report time"
+      },
+      "latitude": {
+        "name": "Latitude"
+      },
+      "longitude": {
+        "name": "Longitude"
+      }
     },
     "device_tracker": {
-      "location": {"name": "Location"}
+      "location": {
+        "name": "Location"
+      }
     },
     "button": {
-      "lock": {"name": "Lock vehicle"},
-      "unlock": {"name": "Unlock vehicle"},
-      "start": {"name": "Start vehicle"},
-      "stop": {"name": "Stop vehicle"},
-      "find_vehicle": {"name": "Find vehicle"},
-      "open_cushion": {"name": "Open cushion"}
+      "lock": {
+        "name": "Lock vehicle"
+      },
+      "unlock": {
+        "name": "Unlock vehicle"
+      },
+      "start": {
+        "name": "Start vehicle"
+      },
+      "stop": {
+        "name": "Stop vehicle"
+      },
+      "find_vehicle": {
+        "name": "Find vehicle"
+      },
+      "open_cushion": {
+        "name": "Open cushion"
+      }
     }
   }
 }

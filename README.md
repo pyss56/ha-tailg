@@ -22,7 +22,14 @@ HACS 要求仓库根目录包含 `hacs.json`，组件放在 `custom_components/t
 
 短信码只用于当前登录步骤，不会写入 Home Assistant。登录会话会保存在 HA 的配置条目中（与其他云端集成的令牌相同），请勿贴到 GitHub、Issue、截图或聊天中。
 
-官方 App 的短信接口有一个可选的 `captchaPassToken` 参数。常规情况下留空即可；若配置页面提示需要人机验证，请先在官方 App 完成验证后再次尝试。当前版本也提供可选输入框，以便填写官方流程返回的通行凭证。
+官方 App 自 3.5.9 起在发送短信前加入了腾讯滑块验证：滑块通过后先调用 `app/captcha/slider/verify` 换取一次性的 `captchaPassToken`，再把它交给 `app/sms/loginCode`。0.2.7 起集成内置了滑块辅助页面：
+
+1. 在浏览器打开 `http://<你的 Home Assistant 地址>/api/tailg/static/tailg-captcha.html`；
+2. 拖动滑块完成官方验证，页面会生成形如 `ticket|randstr` 的「验证结果」，点击复制；
+3. 回到 HA 的 TAILG Smart 配置页面，把它粘贴到「人机验证结果」一栏并提交；
+4. 集成会自动调用滑块校验接口换取 `captchaPassToken`，然后请求短信验证码，按提示输入短信码完成登录。
+
+该结果约 5 分钟有效且只能使用一次；若提示失效，重新打开滑块页面再验证一次即可。如果你已经通过抓包拿到了 `captchaPassToken`，也可以直接把它粘贴到同一栏，集成会原样使用。滑块由你本人在浏览器中完成，集成不绕过任何验证。
 
 ## 实体与远程控制
 
