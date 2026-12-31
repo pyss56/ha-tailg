@@ -336,8 +336,8 @@ class TailgControlCard extends HTMLElement {
         try { map.setMapStyle(dark ? "amap://styles/dark" : "amap://styles/normal"); } catch (_) { /* ignore */ }
         const marker = new AMap.Marker({
           position: ll,
-          offset: new AMap.Pixel(-14, -34),
-          content: '<div class="loc-map-pin"><svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true"><path d="M14 35C14 35 27 22 27 13A13 13 0 1 0 1 13c0 9 13 22 13 22z" fill="#1f8fff" stroke="#fff" stroke-width="2"/><circle cx="14" cy="13" r="5.2" fill="#fff"/></svg></div>',
+          offset: new AMap.Pixel(-28, -44),
+          content: '<div class="loc-map-pin"><img class="loc-map-vehicle" src="/local/tailg/e-moped.svg" alt="" draggable="false"></div>',
           zIndex: 120,
         });
         map.add(marker);
@@ -573,6 +573,7 @@ class TailgControlCard extends HTMLElement {
     .loc-map-canvas { position: absolute; inset: 0; pointer-events: none; }
     .loc-map-host { position: absolute; inset: 0; }
     .loc-map-pin { pointer-events: none; filter: drop-shadow(0 3px 5px rgba(4,12,28,.45)); }
+    .loc-map-vehicle { width: 56px; height: auto; display: block; }
     .loc-map-meta { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 16px); padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--primary-text-color, #1a1a1a); background: color-mix(in srgb, var(--ha-card-background, #fff) 82%, transparent); backdrop-filter: blur(6px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .loc-map-meta ha-icon { --mdc-icon-size: 13px; color: #1f8fff; flex: 0 0 auto; }
     .loc-map-go { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 1px; padding: 4px 7px 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(31,143,255,.9); box-shadow: 0 4px 12px -6px rgba(0,0,0,.5); }
