@@ -66,3 +66,7 @@ days: 14
 ### 配置时提示“无法完成认证或获取车辆状态”
 
 台铃云端前面的 CloudWAF 会拦截 `User-Agent` 以 `Python/` 开头的请求，返回 HTTP 418 和一段 HTML“访问被拦截！”页面；而 Home Assistant 的 aiohttp 默认就使用 `Python/3.x aiohttp/...`，导致请求解析失败并显示该提示。0.2.5 起已显式发送 `User-Agent: okhttp/4.9.3` 绕过此拦截；若仍失败，请查看 HA 日志中 `tailg` 相关报错，并确认 HA 主机能访问 `https://www.tailgdd.com`。
+
+### 图标不显示
+
+0.2.6 起组件内置 `brand/icon.png` 与 `brand/icon@2x.png`。若 Web 界面仍显示默认图标，请强制刷新浏览器缓存（Ctrl+F5）或重启 Home Assistant。
