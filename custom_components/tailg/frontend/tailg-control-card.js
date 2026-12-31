@@ -28,6 +28,9 @@ const BUTTON_ICONS = {
   open_cushion: "mdi:seat",
 };
 const DEFAULT_MAP_URL = "/map/map";
+const GEOCODE_TTL_MS = 30 * 60 * 1000;
+const GEOCACHE_PREFIX = "tailg-control-card:geocode:";
+const LOC_REFRESH_MIN_MS = 120 * 1000;
 
 function esc(s) {
   return String(s == null ? "" : s)
@@ -124,6 +127,10 @@ class TailgControlCard extends HTMLElement {
     this._locMapPos = null;
     this._locMapDark = null;
     this._locMapSeq = 0;
+    this._geocode = null;
+    this._geocodeSeq = 0;
+    this._lastLocRefresh = 0;
+    this._locRefreshTimer = null;
   }
 
   static getStubConfig() {
@@ -140,8 +147,28 @@ class TailgControlCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const first = !this._hass;
     this._hass = hass;
+    if (first && this.isConnected) this._scheduleLocationRefresh();
     this._render();
+  }
+
+  // 打开页面时刷新一次定位：让云端拉最新 GPS（节流 2 分钟，避免频繁请求）
+  _scheduleLocationRefresh() {
+    if (this._locRefreshTimer) clearTimeout(this._locRefreshTimer);
+    const go = () => {
+      this._locRefreshTimer = null;
+      if (!this.isConnected || !this._hass) return;
+      const now = Date.now();
+      if (now - this._lastLocRefresh < LOC_REFRESH_MIN_MS) return;
+      this._lastLocRefresh = now;
+      const { tracker } = this._discover();
+      if (!tracker) return;
+      try {
+        this._hass.callService("homeassistant", "update_entity", { entity_id: tracker }).catch(() => {});
+      } catch (_) { /* ignore */ }
+    };
+    this._locRefreshTimer = setTimeout(go, 800);
   }
 
   getCardSize() {
@@ -150,6 +177,7 @@ class TailgControlCard extends HTMLElement {
 
   disconnectedCallback() {
     if (this._timer) clearTimeout(this._timer);
+    if (this._locRefreshTimer) clearTimeout(this._locRefreshTimer);
   }
 
   _discover() {
@@ -263,7 +291,7 @@ class TailgControlCard extends HTMLElement {
         else if (cfg.security_code && !window._AMapSecurityConfig) window._AMapSecurityConfig = { securityJsCode: cfg.security_code };
         return new Promise((resolve, reject) => {
           const script = document.createElement("script");
-          script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}`;
+          script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}&plugin=AMap.Geocoder`;
           script.async = true;
           script.onload = () => (window.AMap && window.AMap.Map ? resolve(window.AMap) : reject(new Error("高德地图脚本加载失败")));
           script.onerror = () => reject(new Error("无法加载高德地图脚本"));
@@ -272,6 +300,68 @@ class TailgControlCard extends HTMLElement {
       }).catch((e) => { this._amapPromise = null; throw e; });
     }
     return this._amapPromise;
+  }
+
+  _ensureGeocoder() {
+    return this._loadAmap().then((AMap) => {
+      if (AMap && AMap.Geocoder) return AMap;
+      return new Promise((resolve, reject) => {
+        try {
+          window.AMap.plugin(["AMap.Geocoder"], () => (window.AMap.Geocoder ? resolve(window.AMap) : reject(new Error("逆地理编码插件不可用"))));
+        } catch (e) { reject(e); }
+      });
+    });
+  }
+
+  // 逆地理编码：坐标 → 中文地点名（小区/POI/道路）。先用缓存立即显示，过期后在后台重新解析。
+  _maybeReverseGeocode(gcjLat, gcjLon) {
+    const key = `${gcjLat.toFixed(4)},${gcjLon.toFixed(4)}`;
+    const g = this._geocode;
+    if (g && g.key === key && g.loading) return;
+    if (g && g.key === key && !g.err && Date.now() - g.ts < GEOCODE_TTL_MS) return;
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(GEOCACHE_PREFIX + key) || "null"); } catch (_) { cached = null; }
+    if (cached) {
+      if (!g || g.key !== key) {
+        this._geocode = { key, ...cached, ts: Date.now(), loading: false, err: "" };
+        this._render();
+      }
+      if (Date.now() - this._geocode.ts < GEOCODE_TTL_MS) return;
+    }
+    // 重新解析期间保留旧地址用于显示（先显示最后一次的位置信息）
+    const prev = (g && g.key === key) ? g : (cached || {});
+    this._geocode = { key, ...prev, ts: prev.ts || 0, loading: true, err: "" };
+    const seq = ++this._geocodeSeq;
+    this._ensureGeocoder().then((AMap) => {
+      if (seq !== this._geocodeSeq) return;
+      try {
+        const geocoder = new AMap.Geocoder({ radius: 100 });
+        geocoder.getAddress([gcjLon, gcjLat], (status, result) => {
+          if (seq !== this._geocodeSeq) return;
+          if (status === "complete" && result && result.regeocode) {
+            const r = result.regeocode;
+            const comp = r.addressComponent || {};
+            const pois = r.pois || [];
+            const residence = pois.find((p) => /住宅|小区|商务住宅/.test(p.type || ""));
+            const data = {
+              address: r.formattedAddress || "",
+              neighborhood: comp.neighborhood || comp.building || (residence && residence.name) || "",
+              road: [comp.street, comp.streetNumber].filter(Boolean).join("") || "",
+              poi: (pois[0] && pois[0].name) || "",
+            };
+            this._geocode = { key, ...data, ts: Date.now(), loading: false, err: "" };
+            try { localStorage.setItem(GEOCACHE_PREFIX + key, JSON.stringify(data)); } catch (_) { /* ignore */ }
+          } else {
+            this._geocode = { key, loading: false, address: "", err: "geocode-" + status };
+          }
+          this._render();
+        });
+      } catch (e) {
+        if (seq === this._geocodeSeq) { this._geocode = { key, loading: false, address: "", err: String(e && e.message || e) }; }
+      }
+    }).catch(() => {
+      if (seq === this._geocodeSeq) { this._geocode = { key, loading: false, address: "", err: "no-amap-key" }; }
+    });
   }
 
   // 车辆当前位置：device_tracker 属性经纬度（WGS-84）并换算为 GCJ-02 供高德使用
@@ -446,16 +536,25 @@ class TailgControlCard extends HTMLElement {
       : `<div class="empty">未找到台铃按钮实体。请确认 TAILG Smart 集成已加载，或在卡片配置里指定 device_id。</div>`;
 
     const mapUrl = (this._config && this._config.map_url) || DEFAULT_MAP_URL;
+    const trackerSt = tracker ? states[tracker] : null;
+    const isHome = !!(trackerSt && trackerSt.state === "home");
     const pos = this._trackerPos(tracker);
-    const locBits = [];
-    if (pos) locBits.push("当前位置");
-    if (gps) {
-      const ago = this._timeAgo(gps.last_reported || gps.last_updated);
-      locBits.push(`定位 ${this._fmtClock(gps.state)}${ago ? " (" + ago + ")" : ""}`);
+    // 左上角定位标签：按 zone.home 判定在家则只显示「在家」，否则显示逆地理编码地点名
+    // （先直接用最后一次的位置信息/缓存显示，刷新与解析完成后再更新）
+    let locLabel = "";
+    if (isHome) {
+      locLabel = "在家";
+    } else if (pos) {
+      this._maybeReverseGeocode(pos.gcjLat, pos.gcjLon);
+      const g = this._geocode || {};
+      locLabel = g.neighborhood || g.poi || g.road || g.address || "";
+      if (!locLabel) locLabel = g.err ? "定位未知" : "定位中…";
+    } else {
+      locLabel = "暂无定位数据";
     }
     const locBlock = `<a class="loc-map${pos ? "" : " no-pos"}" href="${esc(mapUrl)}" title="在地图中查看当前位置">
       <div class="loc-map-canvas" aria-hidden="true"></div>
-      <span class="loc-map-meta"><ha-icon icon="mdi:map-marker"></ha-icon>${esc(locBits.join(" · ") || "暂无定位数据")}</span>
+      <span class="loc-map-meta${isHome ? " home" : ""}"><ha-icon icon="${isHome ? "mdi:home-map-marker" : "mdi:map-marker"}"></ha-icon>${esc(locLabel)}</span>
       <span class="loc-map-go">查看地图<ha-icon icon="mdi:chevron-right"></ha-icon></span>
     </a>`;
 
@@ -576,6 +675,8 @@ class TailgControlCard extends HTMLElement {
     .loc-map-vehicle { width: 56px; height: auto; display: block; }
     .loc-map-meta { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 16px); padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--primary-text-color, #1a1a1a); background: color-mix(in srgb, var(--ha-card-background, #fff) 82%, transparent); backdrop-filter: blur(6px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .loc-map-meta ha-icon { --mdc-icon-size: 13px; color: #1f8fff; flex: 0 0 auto; }
+    .loc-map-meta.home { color: var(--success-color, #22c55e); }
+    .loc-map-meta.home ha-icon { color: var(--success-color, #22c55e); }
     .loc-map-go { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 1px; padding: 4px 7px 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(31,143,255,.9); box-shadow: 0 4px 12px -6px rgba(0,0,0,.5); }
     .loc-map-go ha-icon { --mdc-icon-size: 14px; }
     .loc-map:hover { filter: brightness(.98); }
