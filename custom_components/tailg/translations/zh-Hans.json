@@ -58,6 +58,17 @@
         "name": "车辆经度"
       }
     },
+    "binary_sensor": {
+      "power": {
+        "name": "通电状态"
+      },
+      "defence": {
+        "name": "防盗设防"
+      },
+      "online": {
+        "name": "车辆在线"
+      }
+    },
     "device_tracker": {
       "location": {
         "name": "车辆位置"

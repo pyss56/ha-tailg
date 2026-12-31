@@ -14,4 +14,4 @@ DEFAULT_PHONE_MODEL = "Home Assistant"
 DEFAULT_SCAN_INTERVAL = timedelta(minutes=5)
 TAILG_API_URL = "https://www.tailgdd.com/v1/api/"
 
-PLATFORMS = ["sensor", "device_tracker", "button"]
+PLATFORMS = ["sensor", "binary_sensor", "device_tracker", "button"]

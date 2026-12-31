@@ -16,6 +16,8 @@ from .coordinator import TailgDataUpdateCoordinator
 from .helpers import (
     first_number,
     first_value,
+    gps_age_seconds,
+    is_vehicle_online,
     safe_status_attributes,
     vehicle_identifier,
     vehicle_name,
@@ -78,16 +80,22 @@ class TailgStatusSensor(TailgEntity, SensorEntity):
     @property
     def native_value(self) -> str:
         # Coordinator data also contains the optional trip response, so the
-        # active status object is nested below ``status``.
-        online = first_value(self.coordinator.data, ("online",))
-        if isinstance(online, bool):
-            return "online" if online else "offline"
-        return "unknown"
+        # active status object is nested below ``status``.  The cloud
+        # ``online`` flag lags, so report the inferred reachable state.
+        reachable = is_vehicle_online(self.coordinator.data)
+        if reachable is None:
+            return "unknown"
+        return "online" if reachable else "offline"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Show only non-sensitive status values from the cloud response."""
-        return safe_status_attributes(self.coordinator.data)
+        attributes = safe_status_attributes(self.coordinator.data)
+        cloud_online = first_value(self.coordinator.data, ("online",))
+        attributes["cloud_online"] = cloud_online if isinstance(cloud_online, bool) else None
+        age = gps_age_seconds(self.coordinator.data)
+        attributes["gps_age_minutes"] = round(age / 60, 1) if age is not None else None
+        return attributes
 
 
 class TailgBatterySensor(TailgEntity, SensorEntity):

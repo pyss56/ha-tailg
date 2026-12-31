@@ -58,6 +58,17 @@
         "name": "Longitude"
       }
     },
+    "binary_sensor": {
+      "power": {
+        "name": "Power (ACC)"
+      },
+      "defence": {
+        "name": "Anti-theft armed"
+      },
+      "online": {
+        "name": "Vehicle online"
+      }
+    },
     "device_tracker": {
       "location": {
         "name": "Location"

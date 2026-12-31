@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from typing import Any
+
+# A vehicle module that reported GPS within this window is still considered
+# reachable; longer silence means the T-Box has most likely gone offline.
+# While awake the module reports roughly once a minute, while it sleeps the
+# gap stretches to tens of minutes.
+GPS_FRESH_SECONDS = 300
 
 
 def walk_items(value: Any) -> Iterator[tuple[str, Any]]:
@@ -57,7 +64,9 @@ def safe_status_attributes(data: dict[str, Any]) -> dict[str, Any]:
     """Return useful vehicle state without leaking cloud or device credentials."""
     allowed = (
         "online",
+        "acc",
         "defenceStatus",
+        "muteStatus",
         "electricQuantity",
         "mileage",
         "maxMileage",
@@ -75,3 +84,37 @@ def safe_status_attributes(data: dict[str, Any]) -> dict[str, Any]:
         for key in allowed
         if (value := first_value(data, (key,))) is not None
     }
+
+
+def gps_age_seconds(data: dict[str, Any]) -> int | None:
+    """Return how many seconds ago the vehicle module last reported a fix."""
+    value = first_value(data, ("gpsReportTime",))
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        reported = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if reported.tzinfo is None:
+        reported = reported.replace(tzinfo=timezone.utc)
+    return int((datetime.now(timezone.utc) - reported.astimezone(timezone.utc)).total_seconds())
+
+
+def is_vehicle_online(data: dict[str, Any]) -> bool | None:
+    """Infer whether the T-Box is actually reachable for remote commands.
+
+    The cloud ``online`` flag lags behind reality: it stays ``true`` long after
+    the module has dropped its MQTT session, while the control endpoints then
+    reject commands with "当前车辆不在线". Power-on (``acc == 1``) or a fresh GPS
+    report are the reliable signals that the module is awake.
+    """
+    online = first_value(data, ("online",))
+    if online is False:
+        return False
+    acc = first_value(data, ("acc",))
+    if acc in (1, "1", True):
+        return True
+    age = gps_age_seconds(data)
+    if age is None:
+        return bool(online) if isinstance(online, bool) else None
+    return age <= GPS_FRESH_SECONDS
