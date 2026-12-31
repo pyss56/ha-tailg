@@ -27,7 +27,7 @@ async def async_setup_entry(
     entry: ConfigEntry[TailgDataUpdateCoordinator],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add disabled-by-default remote command buttons."""
+    """Add the remote command buttons for this vehicle."""
     coordinator = entry.runtime_data
     async_add_entities(
         [
@@ -38,9 +38,13 @@ async def async_setup_entry(
 
 
 class TailgCommandButton(TailgEntity, ButtonEntity):
-    """A command performed only after an intentional Home Assistant press."""
+    """A command performed only after an intentional Home Assistant press.
 
-    _attr_entity_registry_enabled_default = False
+    Buttons are created enabled since 0.2.9; polling, refreshes and restarts
+    never send commands, only an explicit press does.
+    """
+
+    _attr_entity_registry_enabled_default = True
 
     def __init__(
         self,
