@@ -12,6 +12,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from . import async_register_frontend
 from .api import TailgApiError, TailgAuthError, TailgClient
 from .const import (
     CONF_CAPTCHA_PASS_TOKEN,
@@ -32,6 +33,9 @@ class TailgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         """Use an existing Authorization or request an SMS code from TAILG."""
+        # The captcha helper page lives under /api/tailg/static and must be
+        # reachable before this config entry exists.
+        await async_register_frontend(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
             token = user_input.get(CONF_TOKEN, "").strip()

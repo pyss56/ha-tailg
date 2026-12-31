@@ -22,7 +22,7 @@ HACS 要求仓库根目录包含 `hacs.json`，组件放在 `custom_components/t
 
 短信码只用于当前登录步骤，不会写入 Home Assistant。登录会话会保存在 HA 的配置条目中（与其他云端集成的令牌相同），请勿贴到 GitHub、Issue、截图或聊天中。
 
-官方 App 自 3.5.9 起在发送短信前加入了腾讯滑块验证：滑块通过后先调用 `app/captcha/slider/verify` 换取一次性的 `captchaPassToken`，再把它交给 `app/sms/loginCode`。0.2.7 起集成内置了滑块辅助页面：
+官方 App 自 3.5.9 起在发送短信前加入了腾讯滑块验证：滑块通过后先调用 `app/captcha/slider/verify` 换取一次性的 `captchaPassToken`，再把它交给 `app/sms/loginCode`。0.2.8 起集成内置了滑块辅助页面：
 
 1. 在浏览器打开 `http://<你的 Home Assistant 地址>/api/tailg/static/tailg-captcha.html`；
 2. 拖动滑块完成官方验证，页面会生成形如 `ticket|randstr` 的「验证结果」，点击复制；

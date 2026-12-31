@@ -11,12 +11,17 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
 from .api import TailgApiError
-from .const import PLATFORMS
+from .const import DOMAIN, PLATFORMS
 from .coordinator import TailgDataUpdateCoordinator
 
 
-async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Serve the optional Lovelace history chart resource."""
+FRONTEND_REGISTERED = f"{DOMAIN}_frontend_registered"
+
+
+async def async_register_frontend(hass: HomeAssistant) -> None:
+    """Serve bundled frontend resources once, even before a config entry exists."""
+    if hass.data.get(FRONTEND_REGISTERED):
+        return
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -26,6 +31,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             )
         ]
     )
+    hass.data[FRONTEND_REGISTERED] = True
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Serve the bundled history chart and captcha helper resources."""
+    await async_register_frontend(hass)
     return True
 
 
