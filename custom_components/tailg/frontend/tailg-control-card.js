@@ -27,6 +27,46 @@ const BUTTON_ICONS = {
   find_vehicle: "mdi:map-marker-radius",
   open_cushion: "mdi:seat",
 };
+const DEFAULT_MAP_URL = "/map/map";
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// WGS-84 → GCJ-02（与 amap-map-card 对 device_tracker 坐标的处理保持一致）
+function wgs84ToGcj02(lat, lon) {
+  const a = 6378245.0;
+  const ee = 0.00669342162296594323;
+  if (lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271) return [lat, lon];
+  const tLat = lat - 35.0;
+  const tLon = lon - 105.0;
+  const dLat = (() => {
+    let r = -100.0 + 2.0 * tLon + 3.0 * tLat + 0.2 * tLat * tLat + 0.1 * tLon * tLat + 0.2 * Math.sqrt(Math.abs(tLon));
+    r += ((20.0 * Math.sin(6.0 * tLon * Math.PI) + 20.0 * Math.sin(2.0 * tLon * Math.PI)) * 2.0) / 3.0;
+    r += ((20.0 * Math.sin(tLat * Math.PI) + 40.0 * Math.sin((tLat / 3.0) * Math.PI)) * 2.0) / 3.0;
+    r += ((160.0 * Math.sin((tLat / 12.0) * Math.PI) + 320 * Math.sin((tLat * Math.PI) / 30.0)) * 2.0) / 3.0;
+    return r;
+  })();
+  const dLon = (() => {
+    let r = 300.0 + tLon + 2.0 * tLat + 0.1 * tLon * tLon + 0.1 * tLon * tLat + 0.1 * Math.sqrt(Math.abs(tLon));
+    r += ((20.0 * Math.sin(6.0 * tLon * Math.PI) + 20.0 * Math.sin(2.0 * tLon * Math.PI)) * 2.0) / 3.0;
+    r += ((20.0 * Math.sin(tLon * Math.PI) + 40.0 * Math.sin((tLon / 3.0) * Math.PI)) * 2.0) / 3.0;
+    r += ((150.0 * Math.sin((tLon / 12.0) * Math.PI) + 300.0 * Math.sin((tLon / 30.0) * Math.PI)) * 2.0) / 3.0;
+    return r;
+  })();
+  const radLat = (lat / 180.0) * Math.PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - ee * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  const mgLat = lat + (dLat * 180.0) / (((a * (1 - ee)) / (magic * sqrtMagic)) * Math.PI);
+  const mgLon = lon + (dLon * 180.0) / ((a / sqrtMagic) * Math.cos(radLat) * Math.PI);
+  return [mgLat, mgLon];
+}
+
 const STATUS_KEYS = [
   "power",
   "defence",
@@ -76,6 +116,14 @@ class TailgControlCard extends HTMLElement {
     this._note = null;
     this._timer = null;
     this._boundClick = this._onClick.bind(this);
+    this._amapPromise = null;
+    this._amapCfg = null;
+    this._locMap = null;
+    this._locMapHost = null;
+    this._locMapMarker = null;
+    this._locMapPos = null;
+    this._locMapDark = null;
+    this._locMapSeq = 0;
   }
 
   static getStubConfig() {
@@ -184,11 +232,131 @@ class TailgControlCard extends HTMLElement {
     return isNaN(v) ? null : v;
   }
 
+  _isDark() {
+    const h = this._hass;
+    if (h && h.themes && typeof h.themes.darkMode === "boolean") return h.themes.darkMode;
+    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  }
+
+  async _amapConfig() {
+    if (this._amapCfg) return this._amapCfg;
+    let cfg = null;
+    if (this._hass && typeof this._hass.callApi === "function") {
+      try {
+        const d = await this._hass.callApi("GET", "amap_map_config");
+        if (d && d.amap_key) cfg = { key: d.amap_key, security_code: "", service_host: d.service_host || "" };
+      } catch (_) { /* 未安装 amap_proxy 时回退卡片配置 */ }
+    }
+    if (!cfg && this._config && this._config.amap_key) {
+      cfg = { key: this._config.amap_key, security_code: this._config.amap_security_code || "", service_host: "" };
+    }
+    this._amapCfg = cfg || { key: "", security_code: "", service_host: "" };
+    return this._amapCfg;
+  }
+
+  _loadAmap() {
+    if (window.AMap && window.AMap.Map) return Promise.resolve(window.AMap);
+    if (!this._amapPromise) {
+      this._amapPromise = this._amapConfig().then((cfg) => {
+        if (!cfg.key) throw new Error("未配置高德 Key");
+        if (cfg.service_host) window._AMapSecurityConfig = { serviceHost: cfg.service_host };
+        else if (cfg.security_code && !window._AMapSecurityConfig) window._AMapSecurityConfig = { securityJsCode: cfg.security_code };
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(cfg.key)}`;
+          script.async = true;
+          script.onload = () => (window.AMap && window.AMap.Map ? resolve(window.AMap) : reject(new Error("高德地图脚本加载失败")));
+          script.onerror = () => reject(new Error("无法加载高德地图脚本"));
+          document.head.appendChild(script);
+        });
+      }).catch((e) => { this._amapPromise = null; throw e; });
+    }
+    return this._amapPromise;
+  }
+
+  // 车辆当前位置：device_tracker 属性经纬度（WGS-84）并换算为 GCJ-02 供高德使用
+  _trackerPos(trackerId) {
+    const hass = this._hass;
+    if (!hass || !trackerId) return null;
+    const st = (hass.states || {})[trackerId];
+    const attrs = (st && st.attributes) || {};
+    const lat = Number(attrs.latitude);
+    const lon = Number(attrs.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const [gcjLat, gcjLon] = wgs84ToGcj02(lat, lon);
+    return { lat, lon, gcjLat, gcjLon };
+  }
+
+  // 定位块：只读小地图缩略图，点击整块跳转到地图仪表盘（默认 /map/map）
+  _mountLocMap() {
+    const slot = this.shadowRoot && this.shadowRoot.querySelector(".loc-map-canvas");
+    if (!slot) return;
+    const pos = this._trackerPos(this._trackerId);
+    if (!pos) return;
+    if (!this._locMapHost) {
+      this._locMapHost = document.createElement("div");
+      this._locMapHost.className = "loc-map-host";
+      this._locMapHost.setAttribute("aria-hidden", "true");
+    }
+    slot.appendChild(this._locMapHost);
+    const key = `${pos.lat.toFixed(5)},${pos.lon.toFixed(5)}`;
+    const dark = this._isDark();
+    const ll = [pos.gcjLon, pos.gcjLat];
+    if (this._locMap) {
+      try {
+        if (key !== this._locMapPos) {
+          this._locMapPos = key;
+          if (this._locMapMarker) this._locMapMarker.setPosition(ll);
+          this._locMap.setCenter(ll);
+        }
+        if (dark !== this._locMapDark) {
+          this._locMapDark = dark;
+          this._locMap.setMapStyle(dark ? "amap://styles/dark" : "amap://styles/normal");
+        }
+      } catch (_) { /* ignore */ }
+      return;
+    }
+    const seq = ++this._locMapSeq;
+    this._loadAmap().then((AMap) => {
+      if (seq !== this._locMapSeq || !this.isConnected || !this._locMapHost || !AMap || !AMap.Map || this._locMap) return;
+      try {
+        const map = new AMap.Map(this._locMapHost, {
+          zoom: 16,
+          center: ll,
+          viewMode: "2D",
+          dragEnable: false,
+          zoomEnable: false,
+          doubleClickZoom: false,
+          scrollWheel: false,
+          keyboardEnable: false,
+          rotateEnable: false,
+          resizeEnable: false,
+          animate: false,
+        });
+        try { map.setMapStyle(dark ? "amap://styles/dark" : "amap://styles/normal"); } catch (_) { /* ignore */ }
+        const marker = new AMap.Marker({
+          position: ll,
+          offset: new AMap.Pixel(-14, -34),
+          content: '<div class="loc-map-pin"><svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true"><path d="M14 35C14 35 27 22 27 13A13 13 0 1 0 1 13c0 9 13 22 13 22z" fill="#1f8fff" stroke="#fff" stroke-width="2"/><circle cx="14" cy="13" r="5.2" fill="#fff"/></svg></div>',
+          zIndex: 120,
+        });
+        map.add(marker);
+        this._locMap = map;
+        this._locMapMarker = marker;
+        this._locMapPos = key;
+        this._locMapDark = dark;
+      } catch (err) {
+        console.warn("[tailg-control-card] mini map init failed:", err);
+      }
+    }).catch(() => { /* 无高德配置时保留占位背景 */ });
+  }
+
   _render() {
     const root = this.shadowRoot.getElementById("root");
     if (!root || !this._hass) return;
     const states = this._hass.states || {};
-    const { buttons, status } = this._discover();
+    const { buttons, status, tracker } = this._discover();
+    this._trackerId = tracker;
     const stateOf = (key) => (status[key] ? states[status[key]] : null);
     const power = stateOf("power");
     const defence = stateOf("defence");
@@ -277,6 +445,20 @@ class TailgControlCard extends HTMLElement {
           .join("")
       : `<div class="empty">未找到台铃按钮实体。请确认 TAILG Smart 集成已加载，或在卡片配置里指定 device_id。</div>`;
 
+    const mapUrl = (this._config && this._config.map_url) || DEFAULT_MAP_URL;
+    const pos = this._trackerPos(tracker);
+    const locBits = [];
+    if (pos) locBits.push("当前位置");
+    if (gps) {
+      const ago = this._timeAgo(gps.last_reported || gps.last_updated);
+      locBits.push(`定位 ${this._fmtClock(gps.state)}${ago ? " (" + ago + ")" : ""}`);
+    }
+    const locBlock = `<a class="loc-map${pos ? "" : " no-pos"}" href="${esc(mapUrl)}" title="在地图中查看当前位置">
+      <div class="loc-map-canvas" aria-hidden="true"></div>
+      <span class="loc-map-meta"><ha-icon icon="mdi:map-marker"></ha-icon>${esc(locBits.join(" · ") || "暂无定位数据")}</span>
+      <span class="loc-map-go">查看地图<ha-icon icon="mdi:chevron-right"></ha-icon></span>
+    </a>`;
+
     root.innerHTML = `
       <ha-card>
         <div class="header">
@@ -306,9 +488,11 @@ class TailgControlCard extends HTMLElement {
         </div>
 
         <div class="btns">${buttonsHtml}</div>
+        ${locBlock}
         ${noteHtml}
       </ha-card>
     `;
+    this._mountLocMap();
   }
 
   async _onClick(ev) {
@@ -385,6 +569,15 @@ class TailgControlCard extends HTMLElement {
     button.unlock { border-color: rgba(34,197,94,.55); }
     button.start { border-color: rgba(59,130,246,.55); }
     button.stop { border-color: rgba(239,68,68,.55); }
+    .loc-map { position: relative; display: block; margin-top: 12px; height: 116px; border-radius: 14px; overflow: hidden; text-decoration: none; color: inherit; border: 1px solid var(--divider-color, rgba(127,127,127,.3)); background: linear-gradient(135deg, rgba(59,130,246,.12), var(--secondary-background-color, rgba(127,127,127,.08))); }
+    .loc-map-canvas { position: absolute; inset: 0; pointer-events: none; }
+    .loc-map-host { position: absolute; inset: 0; }
+    .loc-map-pin { pointer-events: none; filter: drop-shadow(0 3px 5px rgba(4,12,28,.45)); }
+    .loc-map-meta { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 3px; max-width: calc(100% - 16px); padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--primary-text-color, #1a1a1a); background: color-mix(in srgb, var(--ha-card-background, #fff) 82%, transparent); backdrop-filter: blur(6px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .loc-map-meta ha-icon { --mdc-icon-size: 13px; color: #1f8fff; flex: 0 0 auto; }
+    .loc-map-go { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 1px; padding: 4px 7px 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(31,143,255,.9); box-shadow: 0 4px 12px -6px rgba(0,0,0,.5); }
+    .loc-map-go ha-icon { --mdc-icon-size: 14px; }
+    .loc-map:hover { filter: brightness(.98); }
     .note { margin-top: 10px; font-size: 12.5px; padding: 6px 10px; border-radius: 10px; }
     .note.ok { background: rgba(34,197,94,.15); color: var(--success-color, #16a34a); }
     .note.err { background: rgba(239,68,68,.15); color: var(--error-color, #c62828); }
