@@ -37,6 +37,10 @@ class TailgClient:
         headers = {
             "Forward-Service-Ip": "localhost",
             "language": "zh_CN",
+            # TAILG's CloudWAF answers HTTP 418 with an HTML block page when
+            # the User-Agent starts with "Python/" (aiohttp's default), so an
+            # explicit App-style User-Agent is required to reach the API.
+            "User-Agent": "okhttp/4.9.3",
         }
         if self._token:
             headers["Authorization"] = self._token
