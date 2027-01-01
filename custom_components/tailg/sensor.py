@@ -98,13 +98,15 @@ class TailgStatusSensor(TailgEntity, SensorEntity):
         return attributes
 
 
-# Voltage-to-SOC anchors measured on this 72 V pack (2027-01-01): the
-# low-battery alarm sounds around 63.0 V resting and a completed charge
-# rests at ~73.6 V. The cloud electricQuantity field is a cached value
-# from the last charge session (it stayed at 100% all day while the pack
-# was nearly empty), so it is only used when no voltage is available.
+# Voltage-to-SOC anchors measured on this 72 V pack (2027-01-01, 21S LiFePO4):
+# the low-battery alarm sounds around 63.0 V resting (~3.0 V/cell) and a
+# completed charge SETTLES at ~68.8 V resting (~3.28 V/cell) about 30 minutes
+# after the charger is removed; while the charger is attached the CV tail
+# reads up to ~73.6 V. The cloud electricQuantity field is a cached value
+# from the last charge session (it stayed at 100% all day while the pack was
+# nearly empty), so it is only used when no voltage is available.
 SOC_VOLT_EMPTY = 63.0
-SOC_VOLT_FULL = 73.6
+SOC_VOLT_FULL = 68.8
 
 
 class TailgBatterySensor(TailgEntity, SensorEntity):
