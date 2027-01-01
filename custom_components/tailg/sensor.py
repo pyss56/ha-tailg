@@ -98,8 +98,17 @@ class TailgStatusSensor(TailgEntity, SensorEntity):
         return attributes
 
 
+# Voltage-to-SOC anchors measured on this 72 V pack (2027-01-01): the
+# low-battery alarm sounds around 63.0 V resting and a completed charge
+# rests at ~73.6 V. The cloud electricQuantity field is a cached value
+# from the last charge session (it stayed at 100% all day while the pack
+# was nearly empty), so it is only used when no voltage is available.
+SOC_VOLT_EMPTY = 63.0
+SOC_VOLT_FULL = 73.6
+
+
 class TailgBatterySensor(TailgEntity, SensorEntity):
-    """Battery state of charge, where published by the vehicle module."""
+    """Battery state of charge estimated from the live pack voltage."""
 
     _attr_translation_key = "battery"
     _attr_device_class = SensorDeviceClass.BATTERY
@@ -111,10 +120,23 @@ class TailgBatterySensor(TailgEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | int | None:
-        return first_number(
-            self.coordinator.data,
-            ("electricQuantity",),
-        )
+        voltage = first_number(self.coordinator.data, ("voltage",))
+        if voltage is None:
+            # No live telemetry: fall back to the cloud's cached percentage.
+            return first_number(self.coordinator.data, ("electricQuantity",))
+        span = SOC_VOLT_FULL - SOC_VOLT_EMPTY
+        estimate = (float(voltage) - SOC_VOLT_EMPTY) / span * 100
+        return round(max(0.0, min(100.0, estimate)))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | float | None]:
+        voltage = first_number(self.coordinator.data, ("voltage",))
+        return {
+            "battery_source": "voltage_estimate" if voltage is not None else "cloud_cache",
+            "voltage_used": voltage,
+            "voltage_empty_v": SOC_VOLT_EMPTY,
+            "voltage_full_v": SOC_VOLT_FULL,
+        }
 
 
 class TailgRangeSensor(TailgEntity, SensorEntity):
